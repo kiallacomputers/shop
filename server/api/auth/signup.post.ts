@@ -14,6 +14,12 @@ export default defineEventHandler(async (event) => {
   const body = requireObjectBody(await readBody(event));
   assertAllowedKeys(body, ["email", "password", "fullName"]);
   const email = requireEmail(body.email);
+  await enforceRateLimit(event, {
+    bucket: "auth-signup-account",
+    identity: email,
+    max: 3,
+    windowSeconds: 3600,
+  });
   const password = String(body.password || "");
   const fullName = cleanInputText(body.fullName, 120);
 
