@@ -14,6 +14,12 @@ export default defineEventHandler(async (event) => {
   const body = requireObjectBody(await readBody(event));
   assertAllowedKeys(body, ["email"]);
   const email = requireEmail(body.email);
+  await enforceRateLimit(event, {
+    bucket: "auth-recovery-account",
+    identity: email,
+    max: 3,
+    windowSeconds: 3600,
+  });
 
   const config = useRuntimeConfig();
   const siteUrl = String(config.public.siteUrl || "https://shop.kiallacomputers.com.au").replace(/\/+$/, "");
