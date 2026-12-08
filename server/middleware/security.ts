@@ -76,7 +76,11 @@ export default defineEventHandler((event) => {
     "Permissions-Policy",
     "camera=(), microphone=(), geolocation=(), browsing-topics=()",
   );
-  setHeader(event, "Content-Security-Policy", buildCsp(event));
+  const csp = buildCsp(event);
+  setHeader(event, "Content-Security-Policy", csp);
+  if (process.env.NODE_ENV === "production") {
+    setHeader(event, "Content-Security-Policy-Report-Only", csp.replace("script-src 'self' 'unsafe-inline'", "script-src 'self'"));
+  }
   // allow-popups keeps external authentication/payment popups compatible while
   // still isolating the storefront from unrelated cross-origin windows.
   setHeader(event, "Cross-Origin-Opener-Policy", "same-origin-allow-popups");
@@ -96,6 +100,7 @@ export default defineEventHandler((event) => {
 
   const path = getRequestURL(event).pathname;
   if (
+    path.startsWith("/api/auth/") ||
     path.startsWith("/api/admin/") ||
     path.startsWith("/api/account/") ||
     path.startsWith("/api/stripe/") ||
@@ -137,12 +142,11 @@ export default defineEventHandler((event) => {
 
     // Prefer Origin. If it is absent, use Referer when a browser supplies one.
     const suppliedOrigin =
-      normaliseOrigin(originHeader) ||
-      normaliseOrigin(refererHeader);
+      originHeader ? normaliseOrigin(originHeader) : normaliseOrigin(refererHeader);
 
     if (
-      suppliedOrigin &&
-      (!expectedOrigin || suppliedOrigin !== expectedOrigin)
+      (originHeader || refererHeader) &&
+      (!suppliedOrigin || !expectedOrigin || suppliedOrigin !== expectedOrigin)
     ) {
       throw createError({
         statusCode: 403,
