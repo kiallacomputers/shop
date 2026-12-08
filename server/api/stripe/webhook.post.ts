@@ -79,7 +79,7 @@ export default defineEventHandler(async (event) => {
   console.log("EVENT ID:", stripeEvent.id);
   console.log("EVENT TYPE:", stripeEvent.type);
 
-  if (stripeEvent.type !== "checkout.session.completed") {
+  if (stripeEvent.type !== "checkout.session.completed" && stripeEvent.type !== "checkout.session.async_payment_succeeded") {
     console.log("IGNORED EVENT:", stripeEvent.type);
 
     return {
@@ -112,7 +112,7 @@ export default defineEventHandler(async (event) => {
 
   // New checkout sessions carry the exact server-calculated total in signed Stripe
   // metadata. Legacy sessions created before this security stage remain processable.
-  if (expectedAmountCents > 0 && expectedAmountCents !== actualAmountCents) {
+  if ((checkoutKind !== "legacy" && (!Number.isSafeInteger(expectedAmountCents) || expectedAmountCents <= 0)) || (expectedAmountCents > 0 && expectedAmountCents !== actualAmountCents)) {
     await auditPaymentSecurity(event, "payment.amount_mismatch", "denied", {
       session_id: session.id, expected_amount_cents: expectedAmountCents, actual_amount_cents: actualAmountCents, checkout_kind: checkoutKind,
     }, "critical");
@@ -241,14 +241,10 @@ export default defineEventHandler(async (event) => {
   // STRIPE LINE ITEMS
   // ========================================
 
-  const lineItems =
-    await stripe.checkout.sessions.listLineItems(
-      session.id,
-      {
-        limit: 100,
-        expand: ["data.price.product"],
-      },
-    );
+  const lineItems = { data: await stripe.checkout.sessions.listLineItems(session.id, {
+    limit: 100,
+    expand: ["data.price.product"],
+  }).autoPagingToArray({ limit: 1000 }) };
 
   console.log(
     "LINE ITEM COUNT:",
