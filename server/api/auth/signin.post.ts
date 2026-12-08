@@ -21,6 +21,12 @@ export default defineEventHandler(async (event) => {
   assertAllowedKeys(body, ["email", "password"]);
 
   const email = requireEmail(body.email);
+  await enforceRateLimit(event, {
+    bucket: "auth-signin-account",
+    identity: email,
+    max: 15,
+    windowSeconds: 15 * 60,
+  });
   const password = String(body.password || "");
   if (!password || password.length > 128) {
     throw createError({ statusCode: 422, statusMessage: "Email or password is incorrect." });
@@ -67,6 +73,8 @@ export default defineEventHandler(async (event) => {
     details: { actor_type: "customer" },
   });
 
+  setHeader(event, "Cache-Control", "no-store, max-age=0");
+  setHeader(event, "Pragma", "no-cache");
   return {
     access_token: data.session.access_token,
     refresh_token: data.session.refresh_token,
