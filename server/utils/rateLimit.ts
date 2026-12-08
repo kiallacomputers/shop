@@ -32,6 +32,8 @@ export async function enforceRateLimit(
   event: H3Event,
   options: RateLimitOptions,
 ) {
+  const failClosed = /^(auth-|checkout-)/.test(options.bucket);
+  const unavailable = () => createError({ statusCode: 503, statusMessage: "Service temporarily unavailable. Please try again shortly." });
   const identity = String(options.identity || clientAddress(event)).trim() || "unknown";
   const keyHash = hashKey(`${options.bucket}:${identity}`);
 
@@ -51,11 +53,15 @@ export async function enforceRateLimit(
         bucket: options.bucket,
         message: error.message,
       });
+      if (failClosed) throw unavailable();
       return;
     }
 
     const result: any = Array.isArray(data) ? data[0] : data;
-    if (!result) return;
+    if (!result || typeof result.allowed !== 'boolean') {
+      if (failClosed) throw unavailable();
+      return;
+    }
 
     const remaining = Math.max(0, Number(result.remaining ?? 0));
     const retryAfter = Math.max(1, Number(result.retry_after ?? 1));
@@ -73,7 +79,8 @@ export async function enforceRateLimit(
   } catch (error: any) {
     if (Number(error?.statusCode) === 429) throw error;
 
-    // Fail open for infrastructure errors, but record them for investigation.
+    if (failClosed) throw unavailable();
+    // Fail open for ordinary storefront traffic, but record infrastructure errors.
     console.error("RATE LIMIT INFRASTRUCTURE ERROR:", {
       bucket: options.bucket,
       message: error?.message || String(error),
