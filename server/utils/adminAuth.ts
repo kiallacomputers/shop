@@ -85,7 +85,7 @@ export const getAdminUser = async (
       role: null as AdminRole | null,
       adminUser: null,
       securityGroup: null,
-      permissions: { ...FULL_ADMIN_PERMISSIONS },
+      permissions: normaliseAdminPermissions(null),
     };
   }
 
@@ -102,7 +102,7 @@ export const getAdminUser = async (
       role: null as AdminRole | null,
       adminUser: null,
       securityGroup: null,
-      permissions: { ...FULL_ADMIN_PERMISSIONS },
+      permissions: normaliseAdminPermissions(null),
     };
   }
 
@@ -131,7 +131,7 @@ export const getAdminUser = async (
       role: null as AdminRole | null,
       adminUser: null,
       securityGroup: null,
-      permissions: { ...FULL_ADMIN_PERMISSIONS },
+      permissions: normaliseAdminPermissions(null),
     };
   }
 
@@ -150,10 +150,9 @@ export const getAdminUser = async (
   const isSuperAdmin =
     role === "superadmin";
 
-  // Backwards compatible by design: an existing Admin with no security group
-  // keeps the same full access they had before this feature was installed.
+  // Deny permissions by default; only superadmins receive unrestricted access.
   const group: any = (adminUser as any)?.admin_security_groups || null;
-  const permissions = isSuperAdmin || !(adminUser as any)?.security_group_id
+  const permissions = isSuperAdmin
     ? { ...FULL_ADMIN_PERMISSIONS }
     : normaliseAdminPermissions(group?.permissions);
 
