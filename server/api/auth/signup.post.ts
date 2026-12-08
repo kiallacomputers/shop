@@ -67,12 +67,12 @@ export default defineEventHandler(async (event) => {
     const { data: matches, error: lookupError } = await supabase
       .from("sales_customers")
       .select("id,auth_user_id,pricing_level_key")
-      .ilike("email", email);
+      .ilike("email", email.replace(/[\\%_]/g, "\\.ilike("email", email)"));
 
     if (lookupError) {
       console.error("CUSTOMER LINK LOOKUP ERROR:", lookupError);
     } else if ((matches || []).length > 1) {
-      console.warn(`CUSTOMER LINK SKIPPED: multiple sales_customers rows use ${email}`);
+      console.warn("CUSTOMER LINK SKIPPED: multiple sales_customers rows match the address");
     } else if (matches?.length === 1) {
       const customer: any = matches[0];
       if (!customer.auth_user_id || String(customer.auth_user_id) === newUserId) {
@@ -80,7 +80,7 @@ export default defineEventHandler(async (event) => {
           .update({ auth_user_id: newUserId, updated_at: new Date().toISOString() })
           .eq("id", customer.id);
         if (linkError) console.error("CUSTOMER LINK UPDATE ERROR:", linkError);
-        if (customer.pricing_level_key) {
+        if (!linkError && customer.pricing_level_key) {
           const { error: pricingError } = await supabase.from("customer_pricing_assignments").upsert({
             user_id: newUserId, pricing_level_key: customer.pricing_level_key, updated_at: new Date().toISOString(),
           }, { onConflict: "user_id" });
