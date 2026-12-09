@@ -16,6 +16,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
-      - name: Build current MFA release
+      - name: Build MFA and active-session protection release
         run: npm run build
       - run: npm audit --omit=dev --audit-level=moderate
