@@ -1,3 +1,4 @@
+import { throwInternalError } from "~~/server/utils/internalError";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
 import { requireRequestUser } from "~~/server/utils/requestUser";
 
@@ -29,7 +30,7 @@ export default defineEventHandler(async (event) => {
     .select("display_name,business_name,phone,preferred_contact,order_updates,back_in_stock_updates,marketing_updates")
     .single();
 
-  if (error) throw createError({ statusCode: 500, statusMessage: error.message });
+  if (error) throwInternalError(event, "CUSTOMER PROFILE PUT", error, "Unable to update your profile. Please try again.");
 
   await supabase.auth.admin.updateUserById(user.id, {
     user_metadata: {
