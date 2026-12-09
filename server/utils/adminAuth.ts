@@ -167,9 +167,9 @@ export const getAdminUser = async (
   };
 };
 
-// Opt-in only after recovery and session validation have passed.
+// Mandatory by default; explicit emergency configuration override only.
 export const requireAdminMfa = async (event: H3Event, userId: string) => {
-  const mandatory = process.env.KC_REQUIRE_ADMIN_MFA === "true";
+  const mandatory = process.env.KC_REQUIRE_ADMIN_MFA !== "false";
   const client = await serverSupabaseClient(event);
   const { data: identity, error: identityError } = await client.auth.getUser();
   if (identityError || identity.user?.id !== userId) throw createError({ statusCode: 403, statusMessage: "Verified administrator session required" });
