@@ -1,5 +1,5 @@
 import type { H3Event } from "h3";
-import { serverSupabaseUser } from "#supabase/server";
+import { serverSupabaseClient, serverSupabaseUser } from "#supabase/server";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
 
 export async function getRequestUser(event: H3Event) {
@@ -40,5 +40,20 @@ export async function requireRequestUser(event: H3Event) {
     });
   }
 
+  const client = await serverSupabaseClient(event);
+  const bearer = (getHeader(event, "authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+  const { data: sessionData } = await client.auth.getSession();
+  const token = sessionData.session?.access_token || bearer;
+  if (!token) throw createError({ statusCode: 401, statusMessage: "Verified session required" });
+  const admin = getAdminSupabase();
+  const { data: identity, error: identityError } = await admin.auth.getUser(token);
+  if (identityError || identity.user?.id !== String(id)) throw createError({ statusCode: 401, statusMessage: "Verified session required" });
+  const { data: factors, error: factorError } = await admin.auth.admin.mfa.listFactors({ userId: String(id) });
+  if (factorError || !factors) throw createError({ statusCode: 503, statusMessage: "Unable to verify account security" });
+  // Decode only the exact token already validated by Auth above.
+  const claims = JSON.parse(Buffer.from(token.split(".")[1] || "", "base64url").toString("utf8"));
+  if (factors.factors.some(factor => factor.status === "verified") && claims.aal !== "aal2") {
+    throw createError({ statusCode: 403, statusMessage: "Multi-factor authentication required" });
+  }
   return { ...user, id: String(id) };
 }
