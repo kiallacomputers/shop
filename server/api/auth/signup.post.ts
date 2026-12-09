@@ -67,7 +67,7 @@ export default defineEventHandler(async (event) => {
     const { data: matches, error: lookupError } = await supabase
       .from("sales_customers")
       .select("id,auth_user_id,pricing_level_key")
-      .ilike("email", email.replace(/[\\%_]/g, "\\.ilike("email", email)"));
+    .ilike("email", email.replace(/[\\%_]/g, (character) => "\\" + character))
 
     if (lookupError) {
       console.error("CUSTOMER LINK LOOKUP ERROR:", lookupError);
