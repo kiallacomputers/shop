@@ -19,14 +19,24 @@
         <div class="mt-5 h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" aria-hidden="true"></div>
       </div>
 
+      <form v-else-if="mfaFactorId && recovering" class="space-y-5" @submit.prevent="recoverMfa">
+        <h2 class="text-xl font-bold">Recover your account</h2>
+        <p>Enter one of your saved recovery codes. This removes your old authenticator and requires you to sign in again.</p>
+        <input v-model="recoveryCode" type="password" autocomplete="off" maxlength="32" pattern="[a-fA-F0-9]{32}" class="w-full border px-4 py-3" aria-label="Recovery code" required />
+        <p v-if="errorMessage" role="alert">{{ errorMessage }}</p>
+        <button type="submit" :disabled="loading" class="kc-btn-primary w-full">Reset authenticator</button>
+        <button type="button" :disabled="loading" class="kc-link" @click="recovering = false; recoveryCode = ''; errorMessage = ''">Back to authenticator</button>
+      </form>
       <form v-else-if="mfaFactorId" class="space-y-5" @submit.prevent="verifyMfa">
         <h2 class="text-xl font-bold">Two-factor authentication</h2>
         <p class="text-sm text-slate-600">Enter the six-digit code from your authenticator app.</p>
         <input v-model="mfaCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" class="w-full border px-4 py-3" aria-label="Authenticator code" required />
         <div v-if="errorMessage" class="kc-alert kc-alert-error" role="alert">{{ errorMessage }}</div>
         <button type="submit" :disabled="loading" class="kc-btn-primary w-full min-h-[48px]">Verify code</button>
+        <button type="button" :disabled="loading" class="kc-link" @click="recovering = true; mfaCode = ''; errorMessage = ''">Lost access to your authenticator?</button>
       </form>
       <form v-else class="space-y-5" @submit.prevent="login">
+        <p v-if="recoveryNotice" role="status">{{ recoveryNotice }}</p>
         <label>
           <span class="kc-field-label">Email address</span>
           <input v-model="email" type="email" autocomplete="email" class="w-full border px-4 py-3" required />
@@ -74,6 +84,23 @@ const errorMessage = ref("");
 const loginSuccessful = ref(false);
 const mfaFactorId = ref("");
 const mfaCode = ref("");
+const recovering = ref(false);
+const recoveryCode = ref("");
+const recoveryNotice = ref("");
+async function recoverMfa() {
+  if (!window.confirm("Reset your authenticator and invalidate all remaining recovery codes?")) return;
+  loading.value = true;
+  errorMessage.value = "";
+  try {
+    await $fetch("/api/auth/mfa/recover", { method: "POST", body: { code: recoveryCode.value.trim() } });
+    recoveryCode.value = "";
+    await supabase.auth.signOut({ scope: "local" });
+    mfaFactorId.value = "";
+    recovering.value = false;
+    recoveryNotice.value = "Authenticator reset. Sign in again and configure a new authenticator in Account Security.";
+  } catch { errorMessage.value = "Recovery unsuccessful. Sign in again if your session has expired, or contact support."; }
+  finally { recoveryCode.value = ""; loading.value = false; }
+}
 const redirectTo = computed(() => {
   const redirect = route.query.redirect;
 
