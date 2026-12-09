@@ -1,3 +1,4 @@
+import { throwInternalError } from "~~/server/utils/internalError";
 import { requireRequestUser } from "~~/server/utils/requestUser";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
 import { auditOwnedResourceMiss } from "~~/server/utils/dataAccessSecurity";
@@ -21,6 +22,9 @@ export default defineEventHandler(async (event) => {
   const label = clean(body?.label) || null;
   const phone = clean(body?.phone) || null;
 
+  if (fullName.length > 160 || address1.length > 250 || (address2?.length || 0) > 250 || suburb.length > 120 || (label?.length || 0) > 80 || (phone?.length || 0) > 60) {
+    throw createError({ statusCode: 400, statusMessage: "One or more address fields are too long." });
+  }
   if (!fullName || !address1 || !suburb) throw createError({ statusCode: 400, statusMessage: "Name, street address and suburb are required." });
   if (!states.has(state)) throw createError({ statusCode: 400, statusMessage: "Please select a valid Australian state or territory." });
   if (!/^\d{4}$/.test(postcode)) throw createError({ statusCode: 400, statusMessage: "Postcode must contain exactly 4 numbers." });
@@ -35,7 +39,7 @@ export default defineEventHandler(async (event) => {
     .eq("user_id", userId)
     .maybeSingle();
 
-  if (existingError) throw createError({ statusCode: 500, statusMessage: existingError.message });
+  if (existingError) throwInternalError(event, "CUSTOMER ADDRESS [ID].PUT", existingError, "Unable to complete your address request. Please try again.");
   if (!existing) {
     await auditOwnedResourceMiss(event, { resourceType: "customer_address", resourceId: id, actorId: user.id });
     throw createError({ statusCode: 404, statusMessage: "Address not found." });
@@ -50,7 +54,7 @@ export default defineEventHandler(async (event) => {
       .eq("user_id", userId)
       .neq("id", id)
       .eq("is_primary", true);
-    if (error) throw createError({ statusCode: 500, statusMessage: error.message });
+    if (error) throwInternalError(event, "CUSTOMER ADDRESS [ID].PUT", error, "Unable to complete your address request. Please try again.");
   }
 
   // Do not allow the only primary to be unset without another address becoming primary.
@@ -76,6 +80,6 @@ export default defineEventHandler(async (event) => {
     .select()
     .single();
 
-  if (error) throw createError({ statusCode: 500, statusMessage: error.message });
+  if (error) throwInternalError(event, "CUSTOMER ADDRESS [ID].PUT", error, "Unable to complete your address request. Please try again.");
   return data;
 });
