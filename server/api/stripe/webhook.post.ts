@@ -103,7 +103,7 @@ export default defineEventHandler(async (event) => {
   const sessionCurrency = String(session.currency || "").toLowerCase();
   const checkoutKind = String(session.metadata?.checkout_kind || "legacy");
 
-  if (session.mode !== "payment" || sessionCurrency !== "aud" || actualAmountCents <= 0) {
+  if (session.mode !== "payment" || sessionCurrency !== "aud" || !Number.isSafeInteger(actualAmountCents) || actualAmountCents <= 0) {
     await auditPaymentSecurity(event, "payment.session_rejected", "denied", {
       session_id: session.id, reason: "invalid_payment_session", currency: sessionCurrency, mode: session.mode, amount_cents: actualAmountCents, checkout_kind: checkoutKind,
     }, "critical");
@@ -136,7 +136,7 @@ export default defineEventHandler(async (event) => {
       "",
   );
 
-  if (!userId) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
     console.error("❌ NO SUPABASE USER ID ON STRIPE SESSION", {
       sessionId: session.id,
     });
