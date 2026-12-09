@@ -13,7 +13,7 @@
       </label>
       <button :disabled="busy" class="kc-btn-primary" type="submit">Verify authenticator</button>
     </form>
-    <NuxtLink v-if="complete" to="/account" class="kc-link">Return to account</NuxtLink>
+    <NuxtLink v-if="complete"  :to="useRoute().query.admin === '1' ? '/admin' : '/account/security'" class="kc-link">Continue</NuxtLink>
   </div>
 </template>
 <script setup lang="ts">
@@ -37,6 +37,10 @@ const enrol = async () => {
     if (factors.totp.some(f => f.status === "verified")) {
       errorMessage.value = "An authenticator is already registered. Contact support if you have lost access.";
       return;
+    }
+    for (const factor of factors.all.filter(f => f.status === "unverified")) {
+      const { error } = await supabase.auth.mfa.unenroll({ factorId: factor.id });
+      if (error) throw error;
     }
     const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: "Kialla Computers" });
     if (error) throw error;
