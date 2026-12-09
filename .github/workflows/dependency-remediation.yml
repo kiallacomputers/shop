@@ -30,4 +30,5 @@ jobs:
       - name: Build application
         run: npm run build
       - name: Audit candidate dependencies
+        if: always()
         run: npm audit --omit=dev --audit-level=high
