@@ -19,6 +19,13 @@
         <div class="mt-5 h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" aria-hidden="true"></div>
       </div>
 
+      <form v-else-if="mfaFactorId" class="space-y-5" @submit.prevent="verifyMfa">
+        <h2 class="text-xl font-bold">Two-factor authentication</h2>
+        <p class="text-sm text-slate-600">Enter the six-digit code from your authenticator app.</p>
+        <input v-model="mfaCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" class="w-full border px-4 py-3" aria-label="Authenticator code" required />
+        <div v-if="errorMessage" class="kc-alert kc-alert-error" role="alert">{{ errorMessage }}</div>
+        <button type="submit" :disabled="loading" class="kc-btn-primary w-full min-h-[48px]">Verify code</button>
+      </form>
       <form v-else class="space-y-5" @submit.prevent="login">
         <label>
           <span class="kc-field-label">Email address</span>
@@ -65,6 +72,8 @@ const password = ref("");
 const loading = ref(false);
 const errorMessage = ref("");
 const loginSuccessful = ref(false);
+const mfaFactorId = ref("");
+const mfaCode = ref("");
 const redirectTo = computed(() => {
   const redirect = route.query.redirect;
 
@@ -88,6 +97,21 @@ const successRedirectMessage = computed(() =>
     ? "Taking you back to Admin…"
     : "Taking you to the store…"
 );
+const verifyMfa = async () => {
+  loading.value = true;
+  errorMessage.value = "";
+  try {
+    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: mfaFactorId.value, code: mfaCode.value.trim() });
+    if (error) throw error;
+    mfaCode.value = "";
+    loginSuccessful.value = true;
+    await router.push(redirectTo.value);
+  } catch {
+    errorMessage.value = "Unable to verify your code. Please try again.";
+  } finally {
+    loading.value = false;
+  }
+};
 const login = async () => {
   loading.value = true;
   errorMessage.value = "";
@@ -105,6 +129,16 @@ const login = async () => {
     // Authentication is complete. Immediately replace the login form so the
     // customer gets clear feedback while Nuxt finishes the page transition.
     password.value = "";
+    const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (assuranceError) throw assuranceError;
+    if (assurance.nextLevel === "aal2" && assurance.currentLevel !== "aal2") {
+      const { data: factors, error: factorError } = await supabase.auth.mfa.listFactors();
+      if (factorError) throw factorError;
+      const factor = factors.totp.find((item) => item.status === "verified");
+      if (!factor) throw new Error("No supported authenticator factor");
+      mfaFactorId.value = factor.id;
+      return;
+    }
     loginSuccessful.value = true;
     await nextTick();
     await router.push(redirectTo.value);
@@ -113,7 +147,7 @@ const login = async () => {
 
     // Keep the technical error in the browser console for troubleshooting,
     // but never expose raw API/Nuxt errors to the customer.
-    console.error("LOGIN ERROR:", error);
+    console.error("LOGIN ERROR: sign-in failed");
 
     const status = Number(
       error?.statusCode ||
