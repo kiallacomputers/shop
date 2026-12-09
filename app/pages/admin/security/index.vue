@@ -16,7 +16,7 @@
           <p>{{ mfaTarget.email }} — {{ mfaTarget.enabled ? "MFA enabled" : "MFA not enabled" }}</p>
           <template v-if="mfaTarget.enabled && !mfaTarget.self">
             <label class="block">Reset reason<textarea v-model="mfaReason" class="block w-full border rounded p-2" maxlength="500" /></label>
-            <button class="rounded bg-red-700 text-white px-4 py-2" :disabled="mfaBusy || mfaReason.trim().length < 10" @click="resetMfa">Reset MFA</button>
+            <button class="rounded bg-red-700 text-white px-4 py-2" :disabled="mfaBusy || mfaReason.trim().length < 10" @click="resetConfirm = true">Reset MFA</button>
           </template>
         </div>
       </section>
@@ -66,6 +66,12 @@
         </div>
       </section>
     </template>
+    <dialog ref="resetDialog" class="rounded-2xl border border-slate-200 bg-white p-6 shadow-xl w-[calc(100%-2rem)] max-w-md backdrop:bg-slate-900/50" aria-labelledby="reset-title" @close="resetConfirm = false" @cancel="resetConfirm = false">
+      <h2 id="reset-title" class="text-xl font-bold">Reset two-factor authentication?</h2>
+      <p class="mt-3 break-all font-semibold">{{ mfaTarget?.email }}</p>
+      <p class="mt-3 text-slate-600">This removes registered authenticators and invalidates recovery codes. The user must enrol again.</p>
+      <div class="mt-6 flex justify-end gap-3"><button class="kc-btn-secondary" autofocus @click="resetConfirm = false">Cancel</button><button class="rounded-lg bg-red-700 px-4 py-2 text-white" :disabled="mfaBusy" @click="resetMfa">Confirm reset</button></div>
+    </dialog>
   </main>
 </template>
 
@@ -77,6 +83,9 @@ const mfaReason = ref("")
 const mfaMessage = ref("")
 const mfaBusy = ref(false)
 const mfaTarget = ref<any>(null)
+const resetConfirm = ref(false)
+const resetDialog = ref<HTMLDialogElement | null>(null)
+watch(resetConfirm, open => { const dialog = resetDialog.value; if (!dialog) return; if (open && !dialog.open) dialog.showModal(); else if (!open && dialog.open) dialog.close() })
 async function lookupMfa() {
   mfaBusy.value = true; mfaTarget.value = null; mfaMessage.value = ""; mfaReason.value = ""
   try { const value = mfaUserId.value.trim(); mfaTarget.value = await adminFetch("/api/admin/security/mfa-status?" + (value.includes("@") ? "email=" : "userId=") + encodeURIComponent(value)); mfaUserId.value = mfaTarget.value.userId }
@@ -85,12 +94,13 @@ async function lookupMfa() {
 }
 async function resetMfa() {
   const target = mfaTarget.value
-  if (!target || target.self || target.userId !== mfaUserId.value.trim() || !window.confirm("Reset MFA for " + target.email + "?")) return
+  if (!target || target.self || target.userId !== mfaUserId.value.trim() || !resetConfirm.value || mfaBusy.value || mfaReason.value.trim().length < 10) return
+  resetConfirm.value = false
   mfaBusy.value = true; mfaMessage.value = ""
   try {
     await adminFetch("/api/admin/security/mfa-reset", { method: "POST", body: { userId: target.userId, reason: mfaReason.value.trim(), confirmed: true } })
     mfaTarget.value = null; mfaReason.value = ""; mfaMessage.value = "MFA reset completed. Ask the user to sign in again and enrol a new authenticator."
-  } catch { mfaMessage.value = "Reset unsuccessful. Check MFA status and sign in again with your authenticator before retrying." }
+  } catch (error: any) { const status = Number(error?.statusCode || error?.response?.status || 0); const message = error?.data?.statusMessage; mfaMessage.value = status === 403 ? "Reset denied. Sign out and sign in again with your SuperAdmin authenticator, then retry within five minutes." : status === 429 ? "Reset limit reached. Please wait before retrying." : status === 503 ? "Reset could not be completed. Check the user’s MFA status before retrying." : "Reset unsuccessful. Check MFA status before retrying." }
   finally { mfaBusy.value = false }
 }
 const loading = ref(true)
