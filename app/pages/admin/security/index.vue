@@ -76,7 +76,7 @@
 </template>
 
 <script setup lang="ts">
-definePageMeta({ middleware: ['admin'] })
+definePageMeta({ layout: "admin", middleware: "admin" })
 const { adminFetch, isSuperAdmin } = useAdminFetch()
 const mfaUserId = ref("")
 const mfaReason = ref("")
