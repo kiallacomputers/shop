@@ -171,11 +171,22 @@ export const getAdminUser = async (
 export const requireAdminMfa = async (event: H3Event, userId: string) => {
   const mandatory = process.env.KC_REQUIRE_ADMIN_MFA !== "false";
   const client = await serverSupabaseClient(event);
-  const { data: identity, error: identityError } = await client.auth.getUser();
+  const { data: sessionData } = await client.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) throw createError({ statusCode: 401, statusMessage: "Verified administrator session required" });
+  const { data: identity, error: identityError } = await client.auth.getUser(token);
   if (identityError || identity.user?.id !== userId) throw createError({ statusCode: 403, statusMessage: "Verified administrator session required" });
   const { data: assurance, error } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
   if (error || !assurance) throw createError({ statusCode: 503, statusMessage: "Unable to verify administrator MFA" });
-  if ((mandatory || assurance.nextLevel === "aal2") && (assurance.currentLevel !== "aal2" || assurance.nextLevel !== "aal2")) throw createError({ statusCode: 403, statusMessage: "Administrator MFA required" });
+  const requireMfa = mandatory || assurance.nextLevel === "aal2";
+  const claims = JSON.parse(Buffer.from(token.split(".")[1] || "", "base64url").toString("utf8"));
+  if (requireMfa && (claims.aal !== "aal2" || assurance.currentLevel !== "aal2" || assurance.nextLevel !== "aal2")) throw createError({ statusCode: 403, statusMessage: "Administrator MFA required" });
+  if (typeof claims.session_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claims.session_id)) throw createError({ statusCode: 401, statusMessage: "Invalid session" });
+  const { data: active, error: sessionError } = await getAdminSupabase().rpc("kc_validate_auth_session", {
+    p_user_id: userId, p_session_id: claims.session_id, p_require_mfa: requireMfa,
+  });
+  if (sessionError) throw createError({ statusCode: 503, statusMessage: "Unable to verify session" });
+  if (active !== true) throw createError({ statusCode: 401, statusMessage: "Session expired or revoked" });
 };
 
 export const requireAdmin = async (
