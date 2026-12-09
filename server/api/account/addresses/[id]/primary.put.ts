@@ -1,3 +1,4 @@
+import { throwInternalError } from "~~/server/utils/internalError";
 import { requireRequestUser } from "~~/server/utils/requestUser";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
 import { auditOwnedResourceMiss } from "~~/server/utils/dataAccessSecurity";
@@ -18,7 +19,7 @@ export default defineEventHandler(async (event) => {
     .eq("user_id", userId)
     .maybeSingle();
 
-  if (existingError) throw createError({ statusCode: 500, statusMessage: existingError.message });
+  if (existingError) throwInternalError(event, "CUSTOMER ADDRESS [ID]/PRIMARY.PUT", existingError, "Unable to complete your address request. Please try again.");
   if (!existing) {
     await auditOwnedResourceMiss(event, { resourceType: "customer_address", resourceId: id, actorId: user.id });
     throw createError({ statusCode: 404, statusMessage: "Address not found." });
@@ -31,7 +32,7 @@ export default defineEventHandler(async (event) => {
     .eq("user_id", userId)
     .eq("is_primary", true);
 
-  if (clearError) throw createError({ statusCode: 500, statusMessage: clearError.message });
+  if (clearError) throwInternalError(event, "CUSTOMER ADDRESS [ID]/PRIMARY.PUT", clearError, "Unable to complete your address request. Please try again.");
 
   const { data, error } = await supabase
     .from("customer_addresses")
@@ -41,6 +42,6 @@ export default defineEventHandler(async (event) => {
     .select()
     .single();
 
-  if (error) throw createError({ statusCode: 500, statusMessage: error.message });
+  if (error) throwInternalError(event, "CUSTOMER ADDRESS [ID]/PRIMARY.PUT", error, "Unable to complete your address request. Please try again.");
   return data;
 });
