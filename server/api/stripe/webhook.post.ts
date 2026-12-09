@@ -264,12 +264,7 @@ export default defineEventHandler(async (event) => {
   // CREATE ORDER
   // ========================================
 
-  const {
-    data: order,
-    error: orderError,
-  } = await supabase
-    .from("orders")
-    .insert({
+  const orderPayload = {
       user_id: userId,
       stripe_session_id: session.id,
       customer_email: customerEmail,
@@ -298,213 +293,43 @@ export default defineEventHandler(async (event) => {
         Number(session.metadata?.shipping_cost || 0),
       processing_fee:
         Number(session.metadata?.processing_fee || 0),
-    })
-    .select("*")
-    .single();
-
-  if (orderError || !order) {
-    // A unique stripe_session_id constraint closes the race where Stripe sends
-    // the same successful session to two serverless instances at once.
-    if ((orderError as any)?.code === "23505") {
-      const { data: racedOrder } = await supabase.from("orders").select("id").eq("stripe_session_id", session.id).maybeSingle();
-      if (racedOrder) {
-        await auditPaymentSecurity(event, "payment.webhook_replay", "success", { session_id: session.id, order_id: racedOrder.id, stripe_event_id: stripeEvent.id, concurrent: true });
-        return { received: true, duplicate: true, orderId: racedOrder.id };
-      }
-    }
-
-    console.error(
-      "❌ ORDER CREATION FAILED:",
-      orderError,
-    );
-
-    throwInternalError(
-      event,
-      "STRIPE ORDER CREATION ERROR",
-      orderError || new Error("Order insert returned no row"),
-      "Unable to complete the paid order.",
-    );
-  }
-
-  console.log("✅ ORDER CREATED:", order.id);
-
-  // ========================================
-  // SAVE ITEMS + UPDATE STOCK
-  // ========================================
-
+    };
+  const items: any[] = [];
   const paidQuoteId = Number(session.metadata?.quote_id || 0);
-
-  if (Number.isInteger(paidQuoteId) && paidQuoteId > 0) {
-    const { data: paidQuote, error: paidQuoteError } = await supabase
-      .from("customer_quote_requests")
+  if (Number.isSafeInteger(paidQuoteId) && paidQuoteId > 0) {
+    const { data: quote, error } = await supabase.from("customer_quote_requests")
       .select("id,user_id,status,customer_quote_request_items(id,product_id,variant_id,product_name,variant_name,product_code,quantity,requested_price,quoted_price)")
-      .eq("id", paidQuoteId)
-      .eq("user_id", userId)
-      .maybeSingle();
-
-    if (paidQuoteError) throwInternalError(event, "STRIPE PAID QUOTE LOOKUP ERROR", paidQuoteError, "Unable to complete the paid order.");
-    if (!paidQuote) throw createError({ statusCode: 500, statusMessage: "Paid quote could not be found." });
-
-    const quoteItems = Array.isArray(paidQuote.customer_quote_request_items)
-      ? paidQuote.customer_quote_request_items
-      : [];
-
-    for (const item of quoteItems) {
-      const quantity = Math.max(1, Number(item.quantity || 1));
-      const price = Number(item.quoted_price ?? item.requested_price ?? 0);
-      const productId = Number(item.product_id);
-      const variantId = item.variant_id ? Number(item.variant_id) : null;
-
-      const { error: orderItemError } = await supabase.from("order_items").insert({
-        order_id: order.id,
-        product_id: productId,
-        product_name: item.variant_name ? `${item.product_name} - ${item.variant_name}` : item.product_name,
-        variant_id: variantId,
-        variant_name: item.variant_name || null,
-        product_code: item.product_code || null,
-        quantity,
-        price,
-      });
-      if (orderItemError) throwInternalError(event, "STRIPE ORDER ITEM INSERT ERROR", orderItemError, "Unable to complete the paid order.");
-
-      const stockTable = variantId ? "product_variants" : "products";
-      const stockId = variantId || productId;
-      const { data: stockRow, error: stockReadError } = await supabase
-        .from(stockTable)
-        .select("id,name,stock")
-        .eq("id", stockId)
-        .single();
-      if (stockReadError || !stockRow) throwInternalError(event, "STRIPE STOCK LOOKUP ERROR", stockReadError || new Error(`Stock item ${stockId} was not found`), "Unable to complete the paid order.");
-      const newStock = Math.max(0, Number(stockRow.stock || 0) - quantity);
-      const { error: stockError } = await supabase.from(stockTable).update({ stock: newStock }).eq("id", stockId);
-      if (stockError) throwInternalError(event, "STRIPE STOCK UPDATE ERROR", stockError, "Unable to complete the paid order.");
+      .eq("id", paidQuoteId).eq("user_id", userId).maybeSingle();
+    if (error || !quote) throwInternalError(event, "PAID QUOTE LOOKUP", error || new Error("Quote missing"), "Unable to complete paid order.");
+    for (const item of quote.customer_quote_request_items || []) {
+      items.push({product_id: Number(item.product_id), variant_id: item.variant_id ? Number(item.variant_id) : null, product_name: item.variant_name ? item.product_name + " - " + item.variant_name : item.product_name, variant_name: item.variant_name || null, product_code: item.product_code || null, quantity: Number(item.quantity), price: Number(item.quoted_price ?? item.requested_price ?? 0), addons: []});
     }
-
-    await supabase
-      .from("customer_quote_requests")
-      .update({ status: "accepted", updated_at: new Date().toISOString() })
-      .eq("id", paidQuoteId)
-      .eq("user_id", userId);
-
-    console.log("✅ PAID QUOTE CONVERTED TO ORDER:", paidQuoteId);
   } else {
-    for (const lineItem of lineItems.data) {
-      const stripeProduct =
-        lineItem.price?.product;
-
-      if (
-        !stripeProduct ||
-        typeof stripeProduct === "string"
-      ) {
-        console.error(
-          "❌ STRIPE PRODUCT WAS NOT EXPANDED:",
-          lineItem.id,
-        );
-
-        continue;
+    for (const line of lineItems.data) {
+      const product = line.price?.product;
+      if (!product || typeof product === "string" || ("deleted" in product && product.deleted)) throw createError({statusCode: 500,statusMessage:"Missing Stripe product details"});
+      const metadata = product.metadata;
+      if (!metadata?.product_id) continue;
+      const pid = Number(metadata.product_id);
+      const vid = metadata.variant_id ? Number(metadata.variant_id) : null;
+      const name = product.name || line.description || "Product";
+      const ids = String(metadata.addon_option_ids || "").split(",").map(Number).filter(id => Number.isSafeInteger(id) && id > 0);
+      let addons: any[] = [];
+      if (ids.length) {
+        const {data, error} = await supabase.from("product_addon_options").select("id,name,price,group_id,product_addon_groups!inner(name,product_id)").in("id",ids);
+        if (error) throwInternalError(event,"ADDON LOOKUP",error,"Unable to complete paid order.");
+        addons = (data || []).filter((a:any)=>Number(a.product_addon_groups?.product_id)===pid).map((a:any)=>({addon_option_id:a.id,addon_group_name:a.product_addon_groups?.name || "Add-on",addon_name:a.name,price:Number(a.price || 0)}));
+        if (addons.length !== new Set(ids).size) throw createError({statusCode:500,statusMessage:"Purchased add-on unavailable"});
       }
-
-      const productId =
-        stripeProduct.metadata?.product_id;
-      const variantId = stripeProduct.metadata?.variant_id || null;
-      const productCode = stripeProduct.metadata?.product_code || null;
-      const addonOptionIds = String(stripeProduct.metadata?.addon_option_ids || "")
-        .split(",")
-        .map((id) => Number(id))
-        .filter((id) => Number.isInteger(id) && id > 0);
-
-      if (!productId) {
-        console.error(
-          "❌ PRODUCT ID MISSING FROM STRIPE PRODUCT METADATA:",
-          stripeProduct.id,
-        );
-
-        continue;
-      }
-
-      const quantity =
-        Number(lineItem.quantity || 1);
-
-      const productName =
-        stripeProduct.name ||
-        lineItem.description ||
-        "Product";
-
-      const price =
-        Number(lineItem.price?.unit_amount || 0) /
-        100;
-
-      console.log(
-        `PROCESSING PRODUCT ${productId}: ${productName} x ${quantity}`,
-      );
-
-      // Save order item.
-      const {
-        data: savedOrderItem,
-        error: orderItemError,
-      } = await supabase
-        .from("order_items")
-        .insert({
-          order_id: order.id,
-          product_id: Number(productId),
-          product_name: productName,
-          variant_id: variantId ? Number(variantId) : null,
-          variant_name: variantId ? productName.split(" - ")[1]?.split(" + ")[0] || null : null,
-          product_code: productCode,
-          quantity,
-          price,
-        })
-        .select("id")
-        .single();
-
-      if (orderItemError || !savedOrderItem) {
-        console.error(
-          "❌ ORDER ITEM INSERT ERROR:",
-          orderItemError,
-        );
-
-        throwInternalError(
-          event,
-          "STRIPE ORDER ITEM INSERT ERROR",
-          orderItemError,
-          "Unable to complete the paid order.",
-        );
-      }
-
-      if (addonOptionIds.length) {
-        const { data: purchasedAddons, error: addonLookupError } = await supabase
-          .from("product_addon_options")
-          .select("id,name,price,group_id,product_addon_groups!inner(name,product_id)")
-          .in("id", addonOptionIds);
-        if (addonLookupError) throwInternalError(event, "ORDER ADD-ON LOOKUP ERROR", addonLookupError, "Unable to save purchased add-ons.");
-
-        const addonRows = (purchasedAddons || [])
-          .filter((option:any) => Number(option.product_addon_groups?.product_id) === Number(productId))
-          .map((option:any) => ({
-            order_item_id: savedOrderItem.id,
-            addon_option_id: option.id,
-            addon_group_name: option.product_addon_groups?.name || "Add-on",
-            addon_name: option.name,
-            price: Number(option.price || 0),
-          }));
-        if (addonRows.length) {
-          const { error: addonInsertError } = await supabase.from("order_item_addons").insert(addonRows);
-          if (addonInsertError) throwInternalError(event, "ORDER ADD-ON INSERT ERROR", addonInsertError, "Unable to save purchased add-ons.");
-        }
-      }
-
-      // Update stock on the selected variant, or on the base product when there are no variants.
-      const stockTable = variantId ? "product_variants" : "products";
-      const stockId = variantId ? Number(variantId) : Number(productId);
-      const { data: stockRow, error: productError } = await supabase.from(stockTable).select("id, name, stock").eq("id", stockId).single();
-      if (productError || !stockRow) throwInternalError(event, "STRIPE STOCK LOOKUP ERROR", productError || new Error(`Stock item ${stockId} was not found`), "Unable to complete the paid order.");
-      const currentStock = Number(stockRow.stock || 0);
-      const newStock = Math.max(0, currentStock - quantity);
-      const { error: stockError } = await supabase.from(stockTable).update({ stock: newStock }).eq("id", stockId);
-      if (stockError) throwInternalError(event, "STRIPE STOCK UPDATE ERROR", stockError, "Unable to complete the paid order.");
-      console.log(`✅ STOCK UPDATED: ${stockRow.name}: ${currentStock} -> ${newStock}`);
+      items.push({product_id:pid,variant_id:vid,product_name:name,variant_name:vid ? name.split(" - ")[1]?.split(" + ")[0] || null : null,product_code:metadata.product_code || null,quantity:Number(line.quantity),price:Number(line.price?.unit_amount || 0)/100,addons});
     }
-
+  }
+  const {data: processed,error: processError} = await supabase.rpc("kc_process_stripe_order",{p_order:orderPayload,p_items:items,p_quote_id:paidQuoteId > 0 ? paidQuoteId : null});
+  if (processError || !processed?.order_id) throwInternalError(event,"ATOMIC STRIPE ORDER",processError || new Error("Missing order ID"),"Unable to complete paid order.");
+  const order = {id:processed.order_id};
+  if (processed.duplicate) {
+    await auditPaymentSecurity(event,"payment.webhook_replay","success",{session_id:session.id,order_id:order.id,stripe_event_id:stripeEvent.id});
+    return {received:true,duplicate:true,orderId:order.id};
   }
 
   // ========================================
