@@ -16,6 +16,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
-      - name: Build MFA and active-session protection release
+      - name: Build atomic Stripe order processing release
         run: npm run build
       - run: npm audit --omit=dev --audit-level=moderate
