@@ -4,6 +4,7 @@
       <p class="kc-eyebrow">Customer account</p>
       <h1 class="kc-title mt-1 text-3xl">My Account</h1>
       <p v-if="user" class="text-slate-600 mt-2">Welcome, {{ user.email }}</p>
+      <NuxtLink to="/account/security" class="kc-link mt-3 inline-block font-semibold">Account security &amp; two-factor authentication</NuxtLink>
     </div>
 
     <div v-if="loading" class="kc-state">
