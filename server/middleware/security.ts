@@ -1,5 +1,6 @@
 import { writeSecurityAudit } from "~~/server/utils/securityAudit";
 import { randomUUID } from "node:crypto";
+import { getSiteOrigin } from "~~/server/utils/siteUrl";
 
 const MAX_REQUEST_BYTES = 12 * 1024 * 1024;
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -126,7 +127,9 @@ export default defineEventHandler((event) => {
     const forwardedHost = String(getHeader(event, "x-forwarded-host") || "").trim();
     const host = forwardedHost || String(getHeader(event, "host") || requestUrl.host).trim();
     const proto = forwardedProto || requestUrl.protocol.replace(":", "") || "https";
-    const expectedOrigin = normaliseOrigin(`${proto}://${host}`);
+    const expectedOrigin = process.env.NODE_ENV === "production"
+      ? getSiteOrigin(event)
+      : normaliseOrigin(`${proto}://${host}`);
 
     const originHeader = String(getHeader(event, "origin") || "").trim();
     const refererHeader = String(getHeader(event, "referer") || "").trim();
