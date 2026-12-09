@@ -1,3 +1,4 @@
+import { throwInternalError } from "~~/server/utils/internalError";
 import { requireRequestUser } from "~~/server/utils/requestUser";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
 import { auditOwnedResourceMiss } from "~~/server/utils/dataAccessSecurity";
@@ -18,7 +19,7 @@ export default defineEventHandler(async (event) => {
     .eq("user_id", userId)
     .maybeSingle();
 
-  if (existingError) throw createError({ statusCode: 500, statusMessage: existingError.message });
+  if (existingError) throwInternalError(event, "CUSTOMER ADDRESS [ID].DELETE", existingError, "Unable to complete your address request. Please try again.");
   if (!existing) {
     await auditOwnedResourceMiss(event, { resourceType: "customer_address", resourceId: id, actorId: user.id });
     throw createError({ statusCode: 404, statusMessage: "Address not found." });
@@ -30,7 +31,7 @@ export default defineEventHandler(async (event) => {
     .eq("id", id)
     .eq("user_id", userId);
 
-  if (error) throw createError({ statusCode: 500, statusMessage: error.message });
+  if (error) throwInternalError(event, "CUSTOMER ADDRESS [ID].DELETE", error, "Unable to complete your address request. Please try again.");
 
   if (existing.is_primary) {
     const { data: replacement, error: replacementError } = await supabase
@@ -41,7 +42,7 @@ export default defineEventHandler(async (event) => {
       .limit(1)
       .maybeSingle();
 
-    if (replacementError) throw createError({ statusCode: 500, statusMessage: replacementError.message });
+    if (replacementError) throwInternalError(event, "CUSTOMER ADDRESS [ID].DELETE", replacementError, "Unable to complete your address request. Please try again.");
 
     if (replacement?.id) {
       const { error: promoteError } = await supabase
@@ -49,7 +50,7 @@ export default defineEventHandler(async (event) => {
         .update({ is_primary: true, updated_at: new Date().toISOString() })
         .eq("id", replacement.id)
         .eq("user_id", userId);
-      if (promoteError) throw createError({ statusCode: 500, statusMessage: promoteError.message });
+      if (promoteError) throwInternalError(event, "CUSTOMER ADDRESS [ID].DELETE", promoteError, "Unable to complete your address request. Please try again.");
     }
   }
 
