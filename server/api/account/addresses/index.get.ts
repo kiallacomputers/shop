@@ -1,3 +1,4 @@
+import { throwInternalError } from "~~/server/utils/internalError";
 import { requireRequestUser } from "~~/server/utils/requestUser";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
 
@@ -13,7 +14,7 @@ export default defineEventHandler(async (event) => {
     .order("created_at", { ascending: true });
 
   if (error) {
-    throw createError({ statusCode: 500, statusMessage: error.message });
+    throwInternalError(event, "CUSTOMER ADDRESS INDEX.GET", error, "Unable to complete your address request. Please try again.");
   }
 
   return data || [];
