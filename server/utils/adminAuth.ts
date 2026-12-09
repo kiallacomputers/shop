@@ -169,12 +169,13 @@ export const getAdminUser = async (
 
 // Opt-in only after recovery and session validation have passed.
 export const requireAdminMfa = async (event: H3Event, userId: string) => {
-  if (process.env.KC_REQUIRE_ADMIN_MFA !== "true") return;
+  const mandatory = process.env.KC_REQUIRE_ADMIN_MFA === "true";
   const client = await serverSupabaseClient(event);
   const { data: identity, error: identityError } = await client.auth.getUser();
   if (identityError || identity.user?.id !== userId) throw createError({ statusCode: 403, statusMessage: "Verified administrator session required" });
   const { data: assurance, error } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (error || assurance?.currentLevel !== "aal2" || assurance.nextLevel !== "aal2") throw createError({ statusCode: 403, statusMessage: "Administrator MFA required" });
+  if (error || !assurance) throw createError({ statusCode: 503, statusMessage: "Unable to verify administrator MFA" });
+  if ((mandatory || assurance.nextLevel === "aal2") && (assurance.currentLevel !== "aal2" || assurance.nextLevel !== "aal2")) throw createError({ statusCode: 403, statusMessage: "Administrator MFA required" });
 };
 
 export const requireAdmin = async (
