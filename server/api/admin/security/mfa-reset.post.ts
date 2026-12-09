@@ -1,3 +1,4 @@
+import { sendMfaResetEmail } from "~~/server/utils/authEmail";
 import { serverSupabaseClient } from "#supabase/server";
 import { getAdminSupabase, requireSuperAdmin } from "~~/server/utils/adminAuth";
 import { enforceRateLimit } from "~~/server/utils/rateLimit";
@@ -36,5 +37,11 @@ export default defineEventHandler(async event => {
     }
   }
   await writeSecurityAudit(event, { action: "admin.mfa.reset_completed", actorId, severity: "critical", details: { targetUserId: userId, reason, removedFactors: factors.factors.length } });
+  try {
+    if (!target.user.email) throw new Error("No email");
+    await sendMfaResetEmail(target.user.email);
+  } catch {
+    await writeSecurityAudit(event, { action: "auth.mfa.notification_failed", severity: "warning", outcome: "failure", details: { targetUserId: userId } });
+  }
   return { success: true, removedFactors: factors.factors.length };
 });
