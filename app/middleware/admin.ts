@@ -116,6 +116,18 @@ export default defineNuxtRouteMiddleware(async (to) => {
     return navigateTo("/");
   }
 
+  // Require enrolment for administrators before entering the admin area.
+  const policy = await $fetch<{ mfaRequired: boolean }>("/api/admin/check", { credentials: "include" });
+  if (policy.mfaRequired) {
+  const supabase = useSupabaseClient();
+  const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (assuranceError || !assurance) return navigateTo("/auth/signin?redirect=/admin");
+  if (assurance.currentLevel !== "aal2") {
+    if (assurance.nextLevel === "aal2") return navigateTo("/auth/signin?redirect=/admin");
+    return navigateTo("/auth/mfa-setup?admin=1");
+  }
+
+  }
   if (isSuperAdmin.value) return;
 
   // Existing Admins with no assigned security group retain the old full-access
