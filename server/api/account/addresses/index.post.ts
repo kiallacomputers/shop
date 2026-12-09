@@ -1,3 +1,4 @@
+import { throwInternalError } from "~~/server/utils/internalError";
 import { requireRequestUser } from "~~/server/utils/requestUser";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
 
@@ -20,6 +21,9 @@ export default defineEventHandler(async (event) => {
   const label = clean(body?.label) || null;
   const phone = clean(body?.phone) || null;
 
+  if (fullName.length > 160 || address1.length > 250 || (address2?.length || 0) > 250 || suburb.length > 120 || (label?.length || 0) > 80 || (phone?.length || 0) > 60) {
+    throw createError({ statusCode: 400, statusMessage: "One or more address fields are too long." });
+  }
   if (!fullName || !address1 || !suburb) {
     throw createError({ statusCode: 400, statusMessage: "Name, street address and suburb are required." });
   }
@@ -39,7 +43,7 @@ export default defineEventHandler(async (event) => {
     .eq("user_id", userId);
 
   if (countError) {
-    throw createError({ statusCode: 500, statusMessage: countError.message });
+    throwInternalError(event, "CUSTOMER ADDRESS INDEX.POST", countError, "Unable to complete your address request. Please try again.");
   }
 
   const makePrimary = body?.is_primary === true || Number(count || 0) === 0;
@@ -51,7 +55,7 @@ export default defineEventHandler(async (event) => {
       .eq("user_id", userId)
       .eq("is_primary", true);
 
-    if (error) throw createError({ statusCode: 500, statusMessage: error.message });
+    if (error) throwInternalError(event, "CUSTOMER ADDRESS INDEX.POST", error, "Unable to complete your address request. Please try again.");
   }
 
   const { data, error } = await supabase
@@ -73,7 +77,7 @@ export default defineEventHandler(async (event) => {
     .single();
 
   if (error) {
-    throw createError({ statusCode: 500, statusMessage: error.message });
+    throwInternalError(event, "CUSTOMER ADDRESS INDEX.POST", error, "Unable to complete your address request. Please try again.");
   }
 
   return data;
