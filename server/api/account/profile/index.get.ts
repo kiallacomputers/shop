@@ -1,3 +1,4 @@
+import { throwInternalError } from "~~/server/utils/internalError";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
 import { requireRequestUser } from "~~/server/utils/requestUser";
 
@@ -11,7 +12,7 @@ export default defineEventHandler(async (event) => {
     .eq("user_id", user.id)
     .maybeSingle();
 
-  if (error) throw createError({ statusCode: 500, statusMessage: error.message });
+  if (error) throwInternalError(event, "CUSTOMER PROFILE GET", error, "Unable to load your profile. Please try again.");
 
   return data || {
     display_name: user.user_metadata?.display_name || user.user_metadata?.full_name || "",
