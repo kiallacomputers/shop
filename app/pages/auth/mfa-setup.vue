@@ -13,7 +13,14 @@
       </label>
       <button :disabled="busy" class="kc-btn-primary" type="submit">Verify authenticator</button>
     </form>
-    <NuxtLink v-if="complete"  :to="useRoute().query.admin === '1' ? '/admin' : '/account/security'" class="kc-link">Continue</NuxtLink>
+    <div v-if="complete" class="space-y-3">
+      <p v-if="recoveryCodes.length" class="font-bold">Save your new recovery codes now. Previous codes are invalid.</p>
+      <pre v-if="recoveryCodes.length" class="whitespace-pre-wrap break-all">{{ recoveryCodes.join('\n') }}</pre>
+      <button v-if="recoveryCodes.length" class="kc-btn-secondary" @click="downloadCodes">Download recovery codes</button>
+      <button v-if="!recoveryCodes.length && !saved" class="kc-btn-secondary" :disabled="busy" @click="generateCodes">Retry generating recovery codes</button>
+      <label v-if="recoveryCodes.length" class="block"><input v-model="saved" type="checkbox" /> I have saved my recovery codes</label>
+    </div>
+    <NuxtLink v-if="complete && saved"  :to="useRoute().query.admin === '1' ? '/admin' : '/account/security'" class="kc-link">Continue</NuxtLink>
   </div>
 </template>
 <script setup lang="ts">
@@ -26,6 +33,22 @@ const code = ref("");
 const busy = ref(false);
 const complete = ref(false);
 const errorMessage = ref("");
+const recoveryCodes = ref<string[]>([]);
+const saved = ref(false);
+async function generateCodes() {
+  busy.value = true;
+  errorMessage.value = "";
+  try {
+    const result = await $fetch<{ codes: string[] }>("/api/auth/mfa/recovery-codes", { method: "POST" });
+    recoveryCodes.value = result.codes;
+  } catch { errorMessage.value = "Authenticator verified, but recovery codes could not be generated. Retry or use Account Security after signing in."; }
+  finally { busy.value = false; }
+}
+function downloadCodes() {
+  const url = URL.createObjectURL(new Blob([recoveryCodes.value.join("\n")], { type: "text/plain" }));
+  const link = document.createElement("a"); link.href = url; link.download = "kialla-recovery-codes.txt"; link.click(); URL.revokeObjectURL(url);
+}
+onBeforeUnmount(() => { recoveryCodes.value = []; });
 const enrol = async () => {
   busy.value = true;
   errorMessage.value = "";
@@ -58,6 +81,7 @@ const verify = async () => {
     qrCode.value = "";
     code.value = "";
     complete.value = true;
+    await generateCodes();
   } catch { errorMessage.value = "Unable to verify the code. Please try again."; }
   finally { busy.value = false; }
 };

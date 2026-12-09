@@ -7,6 +7,11 @@
     <div v-if="loading" class="rounded-xl border border-slate-200 bg-white p-12 text-center text-slate-500">Loading security information...</div>
 
     <template v-else>
+      <section class="mb-6 rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
+        <h2 class="text-xl font-black">My MFA recovery codes</h2>
+        <p>Generate replacement codes for your own account. Previous codes will become invalid.</p>
+        <NuxtLink to="/account/security" class="kc-btn-secondary inline-block">Manage my recovery codes</NuxtLink>
+      </section>
       <section v-if="isSuperAdmin" class="mb-6 rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
         <h2 class="text-xl font-black">MFA management</h2>
         <p>Look up a user by their email address or authentication user ID. Verify their identity before resetting MFA.</p>
