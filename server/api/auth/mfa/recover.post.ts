@@ -1,3 +1,4 @@
+import { sendMfaResetEmail } from "~~/server/utils/authEmail";
 import { createHash } from "node:crypto";
 import { serverSupabaseClient } from "#supabase/server";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
@@ -36,5 +37,11 @@ export default defineEventHandler(async event => {
   }
   const { error: cleanupError } = await db.from("kc_mfa_recovery_codes").delete().eq("user_id", userId);
   await writeSecurityAudit(event, { action: "auth.mfa.recovered", actorId: userId, severity: "critical", details: { cleanupSucceeded: !cleanupError } });
+  try {
+    if (!identity.user.email) throw new Error("No email");
+    await sendMfaResetEmail(identity.user.email);
+  } catch {
+    await writeSecurityAudit(event, { action: "auth.mfa.notification_failed", severity: "warning", outcome: "failure", details: { targetUserId: userId } });
+  }
   return { success: true, signInAgain: true };
 });
