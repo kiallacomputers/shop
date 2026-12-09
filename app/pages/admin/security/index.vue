@@ -9,8 +9,8 @@
     <template v-else>
       <section v-if="isSuperAdmin" class="mb-6 rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
         <h2 class="text-xl font-black">MFA management</h2>
-        <p>Look up a user by their authentication user ID. Verify their identity before resetting MFA.</p>
-        <form class="flex flex-wrap gap-2" @submit.prevent="lookupMfa"><input v-model="mfaUserId" aria-label="Authentication user ID" placeholder="User UUID" class="border rounded p-2" required /><button class="kc-btn-secondary" :disabled="mfaBusy">Check MFA status</button></form>
+        <p>Look up a user by their email address or authentication user ID. Verify their identity before resetting MFA.</p>
+        <form class="flex flex-wrap gap-2" @submit.prevent="lookupMfa"><input v-model="mfaUserId" aria-label="Email address or user ID" placeholder="Email address or UUID" class="border rounded p-2" required /><button class="kc-btn-secondary" :disabled="mfaBusy">Check MFA status</button></form>
         <p v-if="mfaMessage" role="status">{{ mfaMessage }}</p>
         <div v-if="mfaTarget && mfaTarget.userId === mfaUserId.trim()" class="space-y-3">
           <p>{{ mfaTarget.email }} — {{ mfaTarget.enabled ? "MFA enabled" : "MFA not enabled" }}</p>
@@ -79,7 +79,7 @@ const mfaBusy = ref(false)
 const mfaTarget = ref<any>(null)
 async function lookupMfa() {
   mfaBusy.value = true; mfaTarget.value = null; mfaMessage.value = ""; mfaReason.value = ""
-  try { mfaTarget.value = await adminFetch("/api/admin/security/mfa-status?userId=" + encodeURIComponent(mfaUserId.value.trim())) }
+  try { const value = mfaUserId.value.trim(); mfaTarget.value = await adminFetch("/api/admin/security/mfa-status?" + (value.includes("@") ? "email=" : "userId=") + encodeURIComponent(value)); mfaUserId.value = mfaTarget.value.userId }
   catch { mfaMessage.value = "Unable to retrieve MFA status." }
   finally { mfaBusy.value = false }
 }
