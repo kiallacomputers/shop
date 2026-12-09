@@ -11,7 +11,7 @@
         <NuxtLink v-if="!enabled" to="/auth/mfa-setup" class="kc-btn-primary inline-block">Set up authenticator</NuxtLink>
         <div v-else class="space-y-3">
           <p>Keep recovery codes somewhere safe and offline. Generating new codes invalidates all previous codes.</p>
-          <button class="kc-btn-secondary" :disabled="busy" @click="generateCodes">Generate recovery codes</button>
+          <button class="kc-btn-secondary" :disabled="busy" @click="confirmOpen = true">Generate recovery codes</button>
           <p v-if="codeError" role="alert">{{ codeError }}</p>
           <div v-if="codes.length" class="space-y-3">
             <p class="font-bold">Save these now. They will not be displayed again.</p>
@@ -22,6 +22,16 @@
         </div>
       </template>
     </section>
+    <dialog ref="confirmDialog" class="rounded-2xl border border-slate-200 bg-white p-0 shadow-xl w-[calc(100%-2rem)] max-w-md backdrop:bg-slate-900/50" aria-labelledby="recovery-confirm-title" @close="confirmOpen = false" @cancel="confirmOpen = false">
+      <div class="p-6 space-y-4">
+        <h2 id="recovery-confirm-title" class="text-xl font-bold text-slate-900">Generate recovery codes?</h2>
+        <p class="text-slate-600">Any previously generated recovery codes will stop working. Save your new codes somewhere safe.</p>
+        <div class="flex flex-wrap justify-end gap-3">
+          <button type="button" class="kc-btn-secondary" autofocus @click="confirmOpen = false">Cancel</button>
+          <button type="button" class="kc-btn-primary" :disabled="busy" @click="generateCodes">Generate codes</button>
+        </div>
+      </div>
+    </dialog>
   </div>
 </template>
 <script setup lang="ts">
@@ -30,8 +40,17 @@ const supabase = useSupabaseClient();
 const codes = ref<string[]>([]);
 const busy = ref(false);
 const codeError = ref("");
+const confirmOpen = ref(false);
+const confirmDialog = ref<HTMLDialogElement | null>(null);
+watch(confirmOpen, (open) => {
+  const dialog = confirmDialog.value;
+  if (!dialog) return;
+  if (open && !dialog.open) dialog.showModal();
+  else if (!open && dialog.open) dialog.close();
+});
 async function generateCodes() {
-  if (!window.confirm("Generate new recovery codes? All previous codes will stop working.")) return;
+  if (busy.value || !confirmOpen.value) return;
+  confirmOpen.value = false;
   busy.value = true;
   codeError.value = "";
   codes.value = [];
