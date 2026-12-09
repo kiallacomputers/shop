@@ -20,6 +20,7 @@ export default defineEventHandler(
       null;
 
     return {
+      mfaRequired: isAdmin && process.env.KC_REQUIRE_ADMIN_MFA === "true",
       authenticated: !!user,
       isAdmin,
       isSuperAdmin,
