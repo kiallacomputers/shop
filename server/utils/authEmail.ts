@@ -72,3 +72,14 @@ export async function sendPasswordRecoveryEmail(input: {
     ),
   });
 }
+
+export async function sendMfaResetEmail(email: string) {
+  return sendDomainEmail({
+    to: { address: email },
+    subject: "Security alert: your Kialla Computers authenticator was reset",
+    html: shell("Your authenticator was reset",
+      "Your registered authenticator has been removed. Sign in again and configure a new authenticator. If you did not request this change, contact Kialla Computers immediately and change your password.",
+      "Account security", "https://shop.kiallacomputers.com.au/account/security",
+      "Never share your password, authenticator codes or recovery codes with anyone."),
+  });
+}
