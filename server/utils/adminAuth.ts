@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { H3Event } from "h3";
-import { serverSupabaseUser } from "#supabase/server";
+import { serverSupabaseClient, serverSupabaseUser } from "#supabase/server";
 import { getHeader } from "h3";
 import { FULL_ADMIN_PERMISSIONS, normaliseAdminPermissions, requestAdminPermission } from "~~/server/utils/adminPermissions";
 
@@ -167,6 +167,16 @@ export const getAdminUser = async (
   };
 };
 
+// Opt-in only after recovery and session validation have passed.
+export const requireAdminMfa = async (event: H3Event, userId: string) => {
+  if (process.env.KC_REQUIRE_ADMIN_MFA !== "true") return;
+  const client = await serverSupabaseClient(event);
+  const { data: identity, error: identityError } = await client.auth.getUser();
+  if (identityError || identity.user?.id !== userId) throw createError({ statusCode: 403, statusMessage: "Verified administrator session required" });
+  const { data: assurance, error } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (error || assurance?.currentLevel !== "aal2" || assurance.nextLevel !== "aal2") throw createError({ statusCode: 403, statusMessage: "Administrator MFA required" });
+};
+
 export const requireAdmin = async (
   event: H3Event,
 ) => {
@@ -195,6 +205,7 @@ export const requireAdmin = async (
     });
   }
 
+  await requireAdminMfa(event, result.user.id || result.user.sub);
   const requiredPermission = requestAdminPermission(event);
   const allowedByGroup = !requiredPermission || (Array.isArray(requiredPermission)
     ? requiredPermission.some((permission) => result.permissions?.[permission] === true)
@@ -246,6 +257,7 @@ export const requireSuperAdmin = async (
     });
   }
 
+  await requireAdminMfa(event, result.user.id || result.user.sub);
   (event.context as any).securityAuditActor = {
     id: (result.user as any)?.id || (result.user as any)?.sub || null,
     email: (result.user as any)?.email || result.adminUser?.email || null,
