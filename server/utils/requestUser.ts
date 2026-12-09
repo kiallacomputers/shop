@@ -55,5 +55,12 @@ export async function requireRequestUser(event: H3Event) {
   if (factors.factors.some(factor => factor.status === "verified") && claims.aal !== "aal2") {
     throw createError({ statusCode: 403, statusMessage: "Multi-factor authentication required" });
   }
+  if (typeof claims.session_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claims.session_id)) throw createError({ statusCode: 401, statusMessage: "Invalid session" });
+  const { data: active, error: sessionError } = await admin.rpc("kc_validate_auth_session", {
+    p_user_id: String(id), p_session_id: claims.session_id,
+    p_require_mfa: factors.factors.some(factor => factor.status === "verified"),
+  });
+  if (sessionError) throw createError({ statusCode: 503, statusMessage: "Unable to verify session" });
+  if (active !== true) throw createError({ statusCode: 401, statusMessage: "Session expired or revoked" });
   return { ...user, id: String(id) };
 }
