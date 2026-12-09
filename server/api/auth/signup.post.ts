@@ -76,11 +76,14 @@ export default defineEventHandler(async (event) => {
     } else if (matches?.length === 1) {
       const customer: any = matches[0];
       if (!customer.auth_user_id || String(customer.auth_user_id) === newUserId) {
-        const { error: linkError } = await supabase.from("sales_customers")
+        const { data: linkedCustomer, error: linkError } = await supabase.from("sales_customers")
           .update({ auth_user_id: newUserId, updated_at: new Date().toISOString() })
-          .eq("id", customer.id);
+          .eq("id", customer.id)
+          .or(`auth_user_id.is.null,auth_user_id.eq.${newUserId}`)
+          .select("id")
+          .maybeSingle();
         if (linkError) console.error("CUSTOMER LINK UPDATE ERROR:", linkError);
-        if (!linkError && customer.pricing_level_key) {
+        if (!linkError && linkedCustomer && customer.pricing_level_key) {
           const { error: pricingError } = await supabase.from("customer_pricing_assignments").upsert({
             user_id: newUserId, pricing_level_key: customer.pricing_level_key, updated_at: new Date().toISOString(),
           }, { onConflict: "user_id" });
