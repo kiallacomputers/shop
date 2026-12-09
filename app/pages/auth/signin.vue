@@ -19,7 +19,7 @@
         <div class="mt-5 h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" aria-hidden="true"></div>
       </div>
 
-      <form v-else-if="mfaFactorId && recovering" class="space-y-5" @submit.prevent="recoverMfa">
+      <form v-else-if="mfaFactorId && recovering" class="space-y-5" @submit.prevent="recoveryConfirm = true">
         <h2 class="text-xl font-bold">Recover your account</h2>
         <p>Enter one of your saved recovery codes. This removes your old authenticator and requires you to sign in again.</p>
         <input v-model="recoveryCode" type="password" autocomplete="off" maxlength="32" pattern="[a-fA-F0-9]{32}" class="w-full border px-4 py-3" aria-label="Recovery code" required />
@@ -68,6 +68,14 @@
         </p>
       </form>
     </div>
+    <dialog ref="recoveryDialog" class="rounded-2xl border border-slate-200 bg-white p-6 shadow-xl w-[calc(100%-2rem)] max-w-md backdrop:bg-slate-900/50" aria-labelledby="recovery-title" @close="recoveryConfirm = false" @cancel="recoveryConfirm = false">
+      <h2 id="recovery-title" class="text-xl font-bold text-slate-900">Reset your authenticator?</h2>
+      <p class="mt-3 text-slate-600">Your current authenticator and all remaining recovery codes will stop working. You will need to sign in again and set up a new authenticator.</p>
+      <div class="mt-6 flex flex-wrap justify-end gap-3">
+        <button type="button" class="kc-btn-secondary" autofocus @click="recoveryConfirm = false">Cancel</button>
+        <button type="button" class="kc-btn-primary" :disabled="loading" @click="recoverMfa">Confirm reset</button>
+      </div>
+    </dialog>
   </div>
 </template>
 
@@ -87,8 +95,17 @@ const mfaCode = ref("");
 const recovering = ref(false);
 const recoveryCode = ref("");
 const recoveryNotice = ref("");
+const recoveryConfirm = ref(false);
+const recoveryDialog = ref<HTMLDialogElement | null>(null);
+watch(recoveryConfirm, open => {
+  const dialog = recoveryDialog.value;
+  if (!dialog) return;
+  if (open && !dialog.open) dialog.showModal();
+  else if (!open && dialog.open) dialog.close();
+});
 async function recoverMfa() {
-  if (!window.confirm("Reset your authenticator and invalidate all remaining recovery codes?")) return;
+  if (loading.value || !recoveryConfirm.value || !recovering.value || !mfaFactorId.value || !/^[a-fA-F0-9]{32}$/.test(recoveryCode.value.trim())) return;
+  recoveryConfirm.value = false;
   loading.value = true;
   errorMessage.value = "";
   try {
