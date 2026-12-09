@@ -7,6 +7,19 @@
     <div v-if="loading" class="rounded-xl border border-slate-200 bg-white p-12 text-center text-slate-500">Loading security information...</div>
 
     <template v-else>
+      <section v-if="isSuperAdmin" class="mb-6 rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
+        <h2 class="text-xl font-black">MFA management</h2>
+        <p>Look up a user by their authentication user ID. Verify their identity before resetting MFA.</p>
+        <form class="flex flex-wrap gap-2" @submit.prevent="lookupMfa"><input v-model="mfaUserId" aria-label="Authentication user ID" placeholder="User UUID" class="border rounded p-2" required /><button class="kc-btn-secondary" :disabled="mfaBusy">Check MFA status</button></form>
+        <p v-if="mfaMessage" role="status">{{ mfaMessage }}</p>
+        <div v-if="mfaTarget && mfaTarget.userId === mfaUserId.trim()" class="space-y-3">
+          <p>{{ mfaTarget.email }} — {{ mfaTarget.enabled ? "MFA enabled" : "MFA not enabled" }}</p>
+          <template v-if="mfaTarget.enabled && !mfaTarget.self">
+            <label class="block">Reset reason<textarea v-model="mfaReason" class="block w-full border rounded p-2" maxlength="500" /></label>
+            <button class="rounded bg-red-700 text-white px-4 py-2" :disabled="mfaBusy || mfaReason.trim().length < 10" @click="resetMfa">Reset MFA</button>
+          </template>
+        </div>
+      </section>
       <section class="mb-6 grid gap-4 md:grid-cols-3">
         <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-black uppercase tracking-wider text-slate-500">Events · 24 hours</p><p class="mt-2 text-3xl font-black text-slate-900">{{ data.summary.events_24h }}</p></div>
         <div class="rounded-2xl border border-amber-200 bg-amber-50 p-5"><p class="text-xs font-black uppercase tracking-wider text-amber-700">Warnings · 7 days</p><p class="mt-2 text-3xl font-black text-amber-900">{{ data.summary.warnings_7d }}</p></div>
@@ -58,7 +71,28 @@
 
 <script setup lang="ts">
 definePageMeta({ middleware: ['admin'] })
-const { adminFetch } = useAdminFetch()
+const { adminFetch, isSuperAdmin } = useAdminFetch()
+const mfaUserId = ref("")
+const mfaReason = ref("")
+const mfaMessage = ref("")
+const mfaBusy = ref(false)
+const mfaTarget = ref<any>(null)
+async function lookupMfa() {
+  mfaBusy.value = true; mfaTarget.value = null; mfaMessage.value = ""; mfaReason.value = ""
+  try { mfaTarget.value = await adminFetch("/api/admin/security/mfa-status?userId=" + encodeURIComponent(mfaUserId.value.trim())) }
+  catch { mfaMessage.value = "Unable to retrieve MFA status." }
+  finally { mfaBusy.value = false }
+}
+async function resetMfa() {
+  const target = mfaTarget.value
+  if (!target || target.self || target.userId !== mfaUserId.value.trim() || !window.confirm("Reset MFA for " + target.email + "?")) return
+  mfaBusy.value = true; mfaMessage.value = ""
+  try {
+    await adminFetch("/api/admin/security/mfa-reset", { method: "POST", body: { userId: target.userId, reason: mfaReason.value.trim(), confirmed: true } })
+    mfaTarget.value = null; mfaReason.value = ""; mfaMessage.value = "MFA reset completed. Ask the user to sign in again and enrol a new authenticator."
+  } catch { mfaMessage.value = "Reset unsuccessful. Check MFA status and sign in again with your authenticator before retrying." }
+  finally { mfaBusy.value = false }
+}
 const loading = ref(true)
 const errorMessage = ref('')
 const severity = ref('')
