@@ -13,7 +13,7 @@ async function systemAccount(key: string) {
   return data;
 }
 
-export async function postManualQuoteToAccounting(quoteId: number) {
+export async function postManualQuoteToAccounting(quoteId: string) {
   const s = getAdminSupabase();
   const reference = `manual-quote:${quoteId}`;
 
