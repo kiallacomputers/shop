@@ -1,0 +1,27 @@
+import { renderInvoiceEmail } from "~~/server/utils/invoiceEmail"
+import { COMPANY_LOGO_JPEG_BASE64 } from "~~/server/utils/invoicePdf"
+import {requireSuperAdmin} from "~~/server/utils/adminAuth"
+import {ensureInvoiceLink,invoiceDocument} from "~~/server/utils/onlineInvoice"
+import {sendDomainEmail} from "~~/server/utils/domainEmail"
+
+export default defineEventHandler(async event=>{
+  await requireSuperAdmin(event)
+  const {url,token}=await ensureInvoiceLink(Number(getRouterParam(event,"id")))
+  const doc=await invoiceDocument(token)
+  const address=String(doc.email||"").trim()
+  if(!/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(address))
+    throw createError({statusCode:422,statusMessage:"A valid invoice email is required."})
+  try {
+    await sendDomainEmail({
+      to:{address},subject:"Kialla Computers - Invoice "+doc.number,
+      html:renderInvoiceEmail(doc,url),
+      attachments:[
+        {name:doc.filename,contentType:"application/pdf",content:doc.pdf},
+        {name:"kialla.jpg",contentType:"image/jpeg",content:COMPANY_LOGO_JPEG_BASE64,contentId:"kc-logo"}
+      ]
+    })
+    return {url}
+  }catch{
+    throw createError({statusCode:502,statusMessage:"Email unavailable. Check the recipient and mail configuration."})
+  }
+})

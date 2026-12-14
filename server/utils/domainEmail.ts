@@ -8,6 +8,7 @@ type EmailRecipient = {
 type EmailAttachment = {
   name: string;
   contentType: string;
+  contentId?: string;
   content: Buffer | Uint8Array | string;
 };
 
@@ -142,6 +143,7 @@ export async function sendDomainEmail(options: SendDomainEmailOptions) {
             ? {
                 attachments: options.attachments.map((attachment) => ({
                   "@odata.type": "#microsoft.graph.fileAttachment",
+                  ...(attachment.contentId ? {isInline:true,contentId:attachment.contentId} : {}),
                   name: attachment.name,
                   contentType: attachment.contentType,
                   contentBytes:
