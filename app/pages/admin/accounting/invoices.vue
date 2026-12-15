@@ -13,6 +13,7 @@
       </div>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="primary" :disabled="creating" @click="startInvoice">+ Create Invoice</button>
+        <NuxtLink v-if="isSuperAdmin" to="/admin/accounting/statements" class="secondary">Statements</NuxtLink>
         <NuxtLink to="/admin/accounting/payment-settings" class="secondary">Payment Settings</NuxtLink>
         <NuxtLink to="/admin/accounting/receivables" class="secondary">Accounts Receivable</NuxtLink>
         <button type="button" class="secondary" :disabled="loading" @click="load">
