@@ -94,6 +94,7 @@ const accountingToolGroups = [
     { icon:'📊', label:'Chart of Accounts', to:'/admin/accounting/accounts', color:'tool-blue' },
     { icon:'📝', label:'General Journal', to:'/admin/accounting/journals', color:'tool-violet' },
     { icon:'🧾', label:'Sales & Invoices', to:'/admin/accounting/invoices', color:'tool-green' },
+    { icon:'💳', label:'Credit Notes', to:'/admin/accounting/refunds', color:'tool-amber' },
     { icon:'💰', label:'Accounts Receivable', to:'/admin/accounting/receivables', color:'tool-cyan' },
     { icon:'💳', label:'Accounts Payable', to:'/admin/accounting/payables', color:'tool-red' },
     { icon:'🏦', label:'Bank Reconciliation', to:'/admin/accounting/bank-reconciliation', color:'tool-indigo' },

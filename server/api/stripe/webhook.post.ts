@@ -1,3 +1,4 @@
+import {reconcileStripeRefund} from "~~/server/utils/stripeRefundAccounting"
 import Stripe from "stripe";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
 import { sendOrderEmails } from "~~/server/utils/orderEmail";
@@ -76,6 +77,11 @@ export default defineEventHandler(async (event) => {
     });
   }
 
+  if (['refund.created','refund.updated','refund.failed','charge.refund.updated'].includes(stripeEvent.type)) {
+    const refund=stripeEvent.data.object as Stripe.Refund
+    if(!stripeEvent.livemode || !/^(sk|rk)_live_/.test(stripeSecretKey) || !refund.metadata?.credit_part) return {received:true,ignored:true}
+    return reconcileStripeRefund(stripe,refund.id)
+  }
   if (stripeEvent.type.startsWith("checkout.session.")) {
     const checkout = stripeEvent.data.object as Stripe.Checkout.Session;
     const meta = checkout.metadata;
