@@ -29,7 +29,7 @@
               </h1>
 
               <p class="mt-2 max-w-3xl whitespace-pre-line text-sm leading-6 text-slate-300">
-                {{ category?.seo_intro || `Browse our current products in ${category?.name}.` }} <span v-if="products?.length" class="text-slate-400">{{ products.length }} product{{ products.length === 1 ? "" : "s" }} available.</span>
+                {{ category?.seo_intro || `Browse our current products in ${category?.name}.` }} <span v-if="products?.length" class="text-slate-400">{{ total }} product{{ total === 1 ? "" : "s" }} available.</span>
               </p>
             </div>
 
@@ -76,7 +76,7 @@
         </div>
 
         <div v-if="products?.length" class="mb-5 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <p class="text-sm font-semibold text-slate-500"><span class="font-black text-slate-800">{{ products.length }}</span> products</p>
+          <p class="text-sm font-semibold text-slate-500"><span class="font-black text-slate-800">{{ total }}</span> products</p>
           <label class="flex w-full items-center justify-between gap-2 text-sm font-bold text-slate-700 sm:w-auto sm:justify-start">
             <span>Sort by</span>
             <select v-model="sortBy" class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 sm:flex-none">
@@ -93,16 +93,24 @@
           class="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3"
         >
           <ProductCard
-            v-for="product in sortedProducts"
+            v-for="product in products"
             :key="product.id"
             :product="product"
           />
         </div>
 
+        <div v-else-if="pending" class="kc-state">Loading products…</div>
+        <div v-else-if="error" class="kc-state">Unable to load products. <button class="kc-btn-secondary" @click="refresh()">Retry</button></div>
         <div v-else class="kc-state">
           <h2 class="font-black text-[#0b1f3a]">No products in this category yet</h2>
           <p class="mt-2 text-sm">Try another category or search the full catalogue.</p>
           <NuxtLink to="/search" class="kc-btn-secondary mt-5">Search products</NuxtLink>
+        </div>
+
+        <div v-if="total > pageSize" class="mt-6 flex flex-wrap items-center justify-center gap-4" aria-label="Product pages">
+          <button type="button" class="kc-btn-secondary" :disabled="page === 1" @click="page--">Previous</button>
+          <span class="text-sm text-slate-600">Page {{ page }} of {{ pageCount }}</span>
+          <button type="button" class="kc-btn-secondary" :disabled="page >= pageCount" @click="page++">Next</button>
         </div>
 
         <article v-if="category?.seo_content" class="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
@@ -121,7 +129,11 @@ const router = useRouter();
 
 const slug = computed(() => String(route.params.slug || ""));
 
-const { visibleCategories } = useStorefrontCategories();
+const { visibleCategories, refresh: refreshCategories } = useStorefrontCategories();
+
+if (!visibleCategories.value.length) {
+  await refreshCategories({ dedupe: "defer" });
+}
 
 const category = computed(() =>
   (visibleCategories.value || []).find((item) => String(item.slug || "") === slug.value) || null,
@@ -144,8 +156,9 @@ const categorySeoDescription = computed(() => {
     ? `Shop ${category.value.name} from Kialla Computers. Browse our current range with secure checkout and Australian delivery.`
     : "Browse products from Kialla Computers.";
 });
-const categorySiteUrl = computed(() => String(useRuntimeConfig().public.siteUrl || "https://shop.kiallacomputers.com.au").replace(/\/$/, ""));
-const categoryCanonical = computed(() => `${categorySiteUrl.value}/category/${encodeURIComponent(slug.value)}`);
+const runtimeConfig = useRuntimeConfig();
+const categorySiteUrl = String(runtimeConfig.public.siteUrl || "https://shop.kiallacomputers.com.au").replace(/\/$/, "");
+const categoryCanonical = computed(() => `${categorySiteUrl}/category/${encodeURIComponent(slug.value)}`);
 
 useSeoMeta({
   title: () => categorySeoTitle.value,
@@ -165,12 +178,12 @@ useHead(() => ({
       "@context": "https://schema.org",
       "@type": "BreadcrumbList",
       itemListElement: [
-        { "@type": "ListItem", position: 1, name: "Home", item: `${String(useRuntimeConfig().public.siteUrl || "https://shop.kiallacomputers.com.au").replace(/\/$/, "")}/` },
+        { "@type": "ListItem", position: 1, name: "Home", item: `${categorySiteUrl}/` },
         ...(parentCategory.value ? [{
           "@type": "ListItem",
           position: 2,
           name: parentCategory.value.name,
-          item: `${String(useRuntimeConfig().public.siteUrl || "https://shop.kiallacomputers.com.au").replace(/\/$/, "")}/category/${encodeURIComponent(parentCategory.value.slug)}`
+          item: `${categorySiteUrl}/category/${encodeURIComponent(parentCategory.value.slug)}`
         }] : []),
         { "@type": "ListItem", position: parentCategory.value ? 3 : 2, name: category.value.name, item: categoryCanonical.value }
       ]
@@ -196,66 +209,43 @@ const openSubcategory = async (event) => {
   await router.push(`/category/${selectedSlug}`);
 };
 
-const { applyToProducts } = useCustomerPricing();
-
-const { data: products } = await useAsyncData(
-  () => `products-${slug.value}`,
-  async () => {
-    if (!category.value) return [];
-
-    // Parent categories include products from every descendant category.
-    const categoryIds = new Set([String(category.value.id)]);
-    let foundAnotherLevel = true;
-
-    while (foundAnotherLevel) {
-      foundAnotherLevel = false;
-
-      for (const item of visibleCategories.value) {
-        if (
-          item.parent_id != null &&
-          categoryIds.has(String(item.parent_id)) &&
-          !categoryIds.has(String(item.id))
-        ) {
-          categoryIds.add(String(item.id));
-          foundAnotherLevel = true;
-        }
+const { pricingLevelName } = useCustomerPricing();
+const user = useSupabaseUser();
+const sortBy = ref("price-asc");
+const pageSize = 24;
+const page = ref(1);
+watch([slug, sortBy, () => user.value?.id], () => { page.value = 1; }, { flush: "sync" });
+const categoryIds = computed(() => {
+  if (!category.value) return [];
+  const ids = new Set([String(category.value.id)]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const item of visibleCategories.value) {
+      if (item.parent_id != null && ids.has(String(item.parent_id)) && !ids.has(String(item.id))) {
+        ids.add(String(item.id)); changed = true;
       }
     }
-
-    const { data, error } = await supabase
-      .from("products")
-      .select(`id,name,slug,product_code,has_variants,blurb,price,oldPrice,stock,leader_stock_vic,leader_stock_nsw,leader_stock_qld,leader_stock_sa,leader_stock_wa,leader_stock_updated_at,active,featured,refurbished,images,category_id,categories(name),product_variants(id,product_id,name,product_code,price,old_price,stock,active,images)`)
-      .in("category_id", [...categoryIds])
-      .eq("active", true)
-      .order("price");
-
-    if (error) throw error;
-
-    return (data || []).map((product) => ({
-      ...product,
-      categoryName:
-        product.categories?.name ||
-        product.categories?.[0]?.name ||
-        category.value.name,
-    }));
-  },
-  { watch: [slug, category, visibleCategories] },
-);
-
-const sortBy = ref("price-asc");
-const sortedProducts = computed(() => {
-  const rows = [...(products.value || [])];
-  if (sortBy.value === "price-desc") return rows.sort((a, b) => Number(b.customer_price ?? b.price ?? 0) - Number(a.customer_price ?? a.price ?? 0));
-  if (sortBy.value === "name-asc") return rows.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
-  if (sortBy.value === "name-desc") return rows.sort((a, b) => String(b.name || "").localeCompare(String(a.name || "")));
-  return rows.sort((a, b) => Number(a.customer_price ?? a.price ?? 0) - Number(b.customer_price ?? b.price ?? 0));
+  }
+  return [...ids];
 });
-
-watch(
-  products,
-  async (value) => {
-    if (import.meta.client && value?.length) await applyToProducts(value);
+const requestFetch = useRequestFetch();
+const { data: catalogue, pending, error, refresh } = await useAsyncData(
+  () => `catalogue-${slug.value}-${sortBy.value}-${page.value}-${user.value?.id || "guest"}`,
+  async () => {
+    if (!categoryIds.value.length) return {products:[],total:0,pricingLevel:"Standard"};
+    const headers = {};
+    if (import.meta.client) {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) headers.Authorization = `Bearer ${session.access_token}`;
+    }
+    return requestFetch("/api/products/catalogue", {headers,query:{ids:categoryIds.value.join(","),page:page.value,sort:sortBy.value}});
   },
-  { immediate: true },
+  { watch: [categoryIds] }
 );
+const products = computed(() => catalogue.value?.products || []);
+const total = computed(() => Number(catalogue.value?.total || 0));
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
+watch(catalogue, value => { if(value) pricingLevelName.value = value.pricingLevel || "Standard"; }, {immediate:true});
+watch(pageCount, count => { if (!pending.value) page.value = Math.min(page.value,count); });
 </script>

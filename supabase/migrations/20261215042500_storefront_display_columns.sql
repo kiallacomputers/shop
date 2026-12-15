@@ -1,0 +1,2 @@
+GRANT SELECT (id, name, slug, product_code, has_variants, brand, gtin, mpn, seo_title, seo_description, blurb, description, price, "oldPrice", stock, leader_stock_vic, leader_stock_nsw, leader_stock_qld, leader_stock_sa, leader_stock_wa, leader_stock_updated_at, active, featured, refurbished, images, category_id) ON public.products TO anon, authenticated;
+GRANT SELECT (id, product_id, name, product_code, gtin, mpn, price, old_price, stock, active, images) ON public.product_variants TO anon, authenticated;
