@@ -114,7 +114,7 @@
                 <ProductRating :product-id="product.id" :slug="product.slug" show-empty class="mt-2" />
 
                 <div class="mt-5 border-y border-slate-200 py-4">
-                  <div v-if="effectiveOldPrice" class="mb-1 text-slate-400">
+                  <div v-if="showStorefrontRrp && effectiveOldPrice" class="mb-1 text-slate-400">
                     <p class="text-[11px] font-black uppercase tracking-[.12em]">
                       RRP
                       <span class="ml-1 text-sm font-semibold normal-case tracking-normal line-through">${{ effectiveOldPrice.toFixed(2) }}</span>
@@ -470,6 +470,7 @@
 </template>
 
 <script setup lang="ts">
+import { showStorefrontRrp } from "~/utils/storefrontPricing";
 const supabase = useSupabaseClient();
 const route = useRoute();
 const isAdminPreview = computed(() => route.query.adminPreview === "1");

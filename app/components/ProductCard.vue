@@ -36,7 +36,7 @@
       <div class="mt-auto pt-5">
         <div class="flex items-end justify-between gap-3">
           <div>
-            <div v-if="displayRrp > displayPrice" class="mb-1 text-slate-400">
+            <div v-if="showStorefrontRrp && displayRrp > displayPrice" class="mb-1 text-slate-400">
               <p class="text-[10px] font-black uppercase tracking-[.12em]">RRP <span class="ml-1 text-xs font-semibold normal-case tracking-normal line-through">${{ displayRrp.toFixed(2) }}</span></p>
             </div>
             <p v-if="hasCustomerDiscount" class="text-[11px] font-bold uppercase tracking-wide text-blue-600">Your {{ pricingLevelName }} price</p>
@@ -56,6 +56,7 @@
 </template>
 
 <script setup>
+import { showStorefrontRrp } from "~/utils/storefrontPricing";
 const props = defineProps({ product: { type:Object, required:true } });
 const currentImageIndex = ref(0);
 const { pricingLevelName } = useCustomerPricing();
