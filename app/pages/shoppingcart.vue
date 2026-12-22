@@ -253,7 +253,7 @@
             <span>{{ fulfilmentMethod === "pickup" ? "FREE" : quoting ? "Calculating..." : selectedRate ? (selectedRate.free ? "FREE" : currency(selectedRate.price)) : "Not calculated" }}</span>
           </div>
           <div v-if="processingFee > 0" class="flex items-center justify-between text-slate-600"><span>Processing Fee</span><span>{{ currency(processingFee) }}</span></div><div v-else-if="cartCardsEnabled" class="flex items-center justify-between text-emerald-700"><span>Processing Fee</span><span class="font-semibold">Waived</span></div>
-          <div class="flex items-center justify-between text-slate-600">
+          <div v-if="showStorefrontGst" class="flex items-center justify-between text-slate-600">
             <span>GST (10%)</span>
             <span>{{ currency(gstIncluded) }}</span>
           </div>
@@ -294,6 +294,7 @@
 </template>
 
 <script setup lang="ts">
+import { showStorefrontGst } from '~/utils/storefrontPricing';
 import { cartCardsEnabled } from "~~/shared/cartPayments";
 const dialog = useAppDialog();
 useSeoMeta({ robots: "noindex, nofollow" });
