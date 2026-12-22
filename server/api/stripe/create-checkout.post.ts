@@ -1,3 +1,4 @@
+import { cartCardsEnabled } from "~~/shared/cartPayments";
 import { enforceRateLimit } from "~~/server/utils/rateLimit";
 import Stripe from "stripe";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
@@ -25,6 +26,9 @@ export default defineEventHandler(async (event) => {
     max: 20,
     windowSeconds: 600,
   });
+  if (!cartCardsEnabled) {
+    throw createError({ statusCode: 503, statusMessage: "Online card payments are temporarily unavailable. Please request a quote." });
+  }
   const config = useRuntimeConfig();
   const stripeSecretKey = String(process.env.STRIPE_SECRET_KEY || config.stripeSecretKey || "").trim();
 

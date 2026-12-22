@@ -1,6 +1,7 @@
 <template>
   <div class="kc-page">
     <main class="w-full">
+      <p v-if="!cartCardsEnabled" role="status" class="mb-4 rounded-lg bg-amber-50 p-4 text-amber-900">Online card payments are temporarily unavailable. Request a quote to arrange payment by bank transfer.</p>
       <div v-if="!cart.items.length" class="text-center py-16">
         <h1 class="kc-title text-3xl mb-4">Your cart is empty</h1>
         <p class="text-gray-500 mb-2">There are no items in your shopping cart.</p>
@@ -65,7 +66,7 @@
 
         <section v-if="!checkoutUser" class="kc-panel ml-auto mt-6 max-w-md p-5">
           <div class="mb-4 flex justify-between font-bold"><span>Subtotal</span><span>{{ currency(cart.total) }}</span></div>
-          <NuxtLink to="/auth/signin?redirect=/shoppingcart" class="kc-btn-primary w-full">Sign in to checkout</NuxtLink>
+          <NuxtLink to="/auth/signin?redirect=/shoppingcart" class="kc-btn-primary w-full">{{ cartCardsEnabled ? "Sign in to checkout" : "Sign in to request a quote" }}</NuxtLink>
           <NuxtLink to="/" class="kc-link mt-3 block text-center">Continue shopping</NuxtLink>
         </section>
         <template v-else>
@@ -251,7 +252,7 @@
             <span>{{ fulfilmentMethod === "pickup" ? "Pickup" : "Delivery" }}</span>
             <span>{{ fulfilmentMethod === "pickup" ? "FREE" : quoting ? "Calculating..." : selectedRate ? (selectedRate.free ? "FREE" : currency(selectedRate.price)) : "Not calculated" }}</span>
           </div>
-          <div v-if="processingFee > 0" class="flex items-center justify-between text-slate-600"><span>Processing Fee</span><span>{{ currency(processingFee) }}</span></div><div v-else class="flex items-center justify-between text-emerald-700"><span>Processing Fee</span><span class="font-semibold">Waived</span></div>
+          <div v-if="processingFee > 0" class="flex items-center justify-between text-slate-600"><span>Processing Fee</span><span>{{ currency(processingFee) }}</span></div><div v-else-if="cartCardsEnabled" class="flex items-center justify-between text-emerald-700"><span>Processing Fee</span><span class="font-semibold">Waived</span></div>
           <div class="flex items-center justify-between text-slate-600">
             <span>GST (10%)</span>
             <span>{{ currency(gstIncluded) }}</span>
@@ -278,6 +279,7 @@
           </button>
           <button
             type="button"
+            v-if="cartCardsEnabled"
             @click="checkout"
             :disabled="loading || !cart.items.length || (fulfilmentMethod === 'delivery' && (!selectedAddress || !selectedRate)) || (fulfilmentMethod === 'pickup' && !pickupOption?.enabled)"
             class="min-h-[50px] w-full rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white sm:w-auto hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -292,6 +294,7 @@
 </template>
 
 <script setup lang="ts">
+import { cartCardsEnabled } from "~~/shared/cartPayments";
 const dialog = useAppDialog();
 useSeoMeta({ robots: "noindex, nofollow" });
 const checkoutUser = useSupabaseUser();
@@ -376,7 +379,7 @@ const selectedRate = computed<FreightRate | null>(() => {
   }
   return freightRates.value.find((rate) => rate.code === selectedServiceCode.value) || null;
 });
-const processingFee = ref(2);
+const processingFee = ref(cartCardsEnabled ? 2 : 0);
 const grandTotal = computed(() => Number(cart.total || 0) + Number(selectedRate.value?.price || 0) + processingFee.value);
 const gstIncluded = computed(() => grandTotal.value / 11);
 
@@ -558,6 +561,7 @@ async function requestQuote() {
 }
 
 async function checkout() {
+  if (!cartCardsEnabled) return;
   if (!cart.items.length || !selectedRate.value) return;
   if (fulfilmentMethod.value === "delivery" && !selectedAddress.value) return;
   loading.value = true;
@@ -592,7 +596,7 @@ async function checkout() {
 onMounted(async () => {
   await refreshCustomerPrices();
   if (!checkoutUser.value) return;
-  try {
+  if (cartCardsEnabled) try {
     const settings = await authenticatedFetch<{ processingFee: number }>("/api/account/checkout-settings");
     processingFee.value = Number(settings?.processingFee || 0);
   } catch {
