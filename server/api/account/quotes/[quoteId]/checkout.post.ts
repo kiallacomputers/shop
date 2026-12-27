@@ -1,10 +1,11 @@
-import Stripe from "stripe";
+import {shopPayments} from '~~/server/utils/shopPayments'
+import {validPayToAmount} from "~~/shared/payto.mjs";
+import type StripeTypes from "stripe";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
 import { requireRequestUser } from "~~/server/utils/requestUser";
 import { getSiteOrigin } from "~~/server/utils/siteUrl";
 import { auditOwnedResourceMiss } from "~~/server/utils/dataAccessSecurity";
 import { enforceRateLimit } from "~~/server/utils/rateLimit";
-import { getProcessingFeeForUser } from "~~/server/utils/processingFee";
 
 const text = (value: unknown) => String(value ?? "").trim();
 
@@ -13,6 +14,9 @@ export default defineEventHandler(async (event) => {
   await enforceRateLimit(event, { bucket: "quote-checkout-create", max: 10, windowSeconds: 600 });
   const config = useRuntimeConfig();
   const stripeSecretKey = String(process.env.STRIPE_SECRET_KEY || config.stripeSecretKey || "").trim();
+  if (!/^(sk|rk)_live_\S+$/.test(stripeSecretKey)) {
+    throw createError({ statusCode: 503, statusMessage: "PayTo is temporarily unavailable." });
+  }
   if (!stripeSecretKey) {
     throw createError({ statusCode: 500, statusMessage: "Stripe is not configured." });
   }
@@ -24,7 +28,9 @@ export default defineEventHandler(async (event) => {
   }
 
   const supabase = getAdminSupabase();
-  const { amount: processingFee } = await getProcessingFeeForUser(String(user.id || ""));
+  const methods=await shopPayments()
+  const processingFee=0;
+  if(!methods.payto)throw createError({statusCode:409,statusMessage:"PayTo is unavailable"});
   const { data: quote, error: quoteError } = await supabase
     .from("customer_quote_requests")
     .select("id,quote_number,user_id,status,quoted_total,expires_at,customer_quote_request_items(id,product_id,variant_id,product_name,variant_name,product_code,quantity,requested_price,quoted_price)")
@@ -83,11 +89,13 @@ export default defineEventHandler(async (event) => {
   }
 
   const expectedAmountCents = Math.round((total + processingFee) * 100);
+  const { default: Stripe } = await import("stripe");
   const stripe = new Stripe(stripeSecretKey);
   const siteOrigin = getSiteOrigin(event);
 
+  if(!validPayToAmount(expectedAmountCents))throw createError({statusCode:400,statusMessage:"PayTo accepts $0.50 to $10,000. Please choose EFT or contact us."});
   const session = await stripe.checkout.sessions.create({
-    mode: "payment",
+    mode: "payment",payment_method_types:["payto"],
     line_items: [{
       price_data: {
         currency: "aud",
@@ -112,7 +120,7 @@ export default defineEventHandler(async (event) => {
       user_id: String(user.id),
       quote_id: String(quote.id),
       quote_number: String(quote.quote_number || ""),
-      quote_payment: "true",
+      quote_payment: "true", payment_rail:"payto",
       shipping_address_id: String(address.id),
       shipping_label: text(address.label),
       shipping_name: text(address.full_name),

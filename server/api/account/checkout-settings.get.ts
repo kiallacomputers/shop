@@ -1,9 +1,6 @@
-import { requireRequestUser } from "~~/server/utils/requestUser";
-import { getProcessingFeeForUser } from "~~/server/utils/processingFee";
-
-export default defineEventHandler(async (event) => {
-  const user: any = await requireRequestUser(event);
-  const fee = await getProcessingFeeForUser(String(user.id || ""));
-  setHeader(event, "Cache-Control", "no-store");
-  return { processingFeeEnabled: fee.enabled, processingFee: fee.amount };
-});
+import {shopPayments} from '~~/server/utils/shopPayments'
+export default defineEventHandler(async event=>{
+ setHeader(event,'Cache-Control','no-store')
+ const {payto,eft}=await shopPayments()
+ return {payto,eft,processingFee:0,processingFeeEnabled:false}
+})

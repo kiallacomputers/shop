@@ -138,6 +138,7 @@ export default defineEventHandler(async (event) => {
   const sessionCurrency = String(session.currency || "").toLowerCase();
   const checkoutKind = String(session.metadata?.checkout_kind || "legacy");
 
+  if (!stripeEvent.livemode || !session.livemode || !/^(sk|rk)_live_/.test(stripeSecretKey)) throw createError({statusCode:400,statusMessage:'Live payment required'})
   if (session.mode !== "payment" || sessionCurrency !== "aud" || !Number.isSafeInteger(actualAmountCents) || actualAmountCents <= 0) {
     await auditPaymentSecurity(event, "payment.session_rejected", "denied", {
       session_id: session.id, reason: "invalid_payment_session", currency: sessionCurrency, mode: session.mode, amount_cents: actualAmountCents, checkout_kind: checkoutKind,
@@ -359,7 +360,13 @@ export default defineEventHandler(async (event) => {
       items.push({product_id:pid,variant_id:vid,product_name:name,variant_name:vid ? name.split(" - ")[1]?.split(" + ")[0] || null : null,product_code:metadata.product_code || null,quantity:Number(line.quantity),price:Number(line.price?.unit_amount || 0)/100,addons});
     }
   }
-  const {data: processed,error: processError} = await supabase.rpc("kc_process_stripe_order",{p_order:orderPayload,p_items:items,p_quote_id:paidQuoteId > 0 ? paidQuoteId : null});
+  const intent=typeof session.payment_intent==='string'?session.payment_intent:session.payment_intent?.id
+  const params={p_order:orderPayload,p_items:items,p_quote_id:paidQuoteId > 0 ? paidQuoteId : null}
+  const payto=session.metadata?.payment_rail==='payto'
+  if(payto&&(!intent||session.payment_method_types?.join()!=='payto'))throw createError({statusCode:400})
+  const {data: processed,error: processError}=payto
+    ?await supabase.rpc('live_record_order',{...params,p_method:'PayTo',p_reference:intent})
+    :await supabase.rpc('kc_process_stripe_order',params);
   if (processError || !processed?.order_id) throwInternalError(event,"ATOMIC STRIPE ORDER",processError || new Error("Missing order ID"),"Unable to complete paid order.");
   const order = {id:processed.order_id};
   if (processed.duplicate) {
@@ -368,17 +375,11 @@ export default defineEventHandler(async (event) => {
   }
 
   // ========================================
-  // ACCOUNTING — PAID SALES INVOICE + JOURNAL
-  // ========================================
-  // Accounting must never make Stripe retry an otherwise successful paid order.
-  try {
-    const accountingInvoice = await postPaidOrderToAccounting(Number(order.id));
-    console.log("✅ ACCOUNTING INVOICE POSTED:", accountingInvoice?.invoice_number || accountingInvoice?.id);
-  } catch (accountingError: any) {
-    console.error("❌ ACCOUNTING POSTING ERROR:", accountingError?.message || accountingError);
+  // New PayTo orders are invoiced exclusively in KC Accounting.
+  if(!payto){
+    try { await postPaidOrderToAccounting(Number(order.id)) }
+    catch { console.error("Legacy order posting deferred",order.id) }
   }
-
-  // ========================================
   // CUSTOMER ORDER CONFIRMATION EMAIL
   // ========================================
 

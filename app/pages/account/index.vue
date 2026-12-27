@@ -214,7 +214,7 @@
                   :disabled="payingQuoteId === Number(quote.id)"
                   @click="payQuote(quote)"
                 >
-                  {{ payingQuoteId === Number(quote.id) ? 'Opening Stripe…' : 'Accept Quote / Pay Now' }}
+                  {{ payingQuoteId === Number(quote.id) ? 'Opening PayTo…' : 'Accept Quote / Pay with PayTo' }}
                 </button>
               </div>
             </div>
