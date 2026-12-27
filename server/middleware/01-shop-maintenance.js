@@ -1,5 +1,5 @@
-// Temporary closure. Remove this file and redeploy to reopen.
-export default defineEventHandler((event) => {
+import {readShopMaintenance} from '../utils/shopMaintenance'
+export default defineEventHandler(async (event) => {
   const path = getRequestURL(event).pathname.toLowerCase().replace(/\/+$/, '') || '/'
   const checkout = /^\/api\/(stripe\/create-checkout|account\/quotes\/[^/]+\/checkout)$/.test(path)
   if (!checkout) {
@@ -7,6 +7,11 @@ export default defineEventHandler((event) => {
     if (/^\/(api|_nuxt|_ipx|\.netlify|\.well-known|admin|auth|login|account|invoice|payto-return|checkout\/success)(\/|$)/.test(path)) return
     if (/\.(png|webp|ico|jpg|jpeg|svg|avif|gif|woff2?|css|js|mjs|txt|xml|webmanifest)$/.test(path)) return
   }
+  const state=await readShopMaintenance().catch(()=>({enabled:true,message:'Our online shop is temporarily unavailable. Please try again later.',expected_at:null}))
+  if(state.enabled===false) return
+  const message=state.message.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+  const estimate=state.expected_at && Date.parse(state.expected_at)>Date.now()
+    ? '<p>Expected reopening: '+new Date(state.expected_at).toLocaleString('en-AU',{dateStyle:'full',timeStyle:'short',timeZone:'Australia/Sydney'})+' (Sydney time)</p>' : ''
   setResponseStatus(event, 503)
   setResponseHeader(event, 'Cache-Control', 'no-store')
   setResponseHeader(event, 'Retry-After', '3600')
@@ -27,7 +32,7 @@ footer{margin-top:32px;padding-top:18px;border-top:1px solid #38546e;font-size:1
 </style></head><body><main>
 <header><img src="/favicon.png" alt="" width="56" height="56">Kialla Computers</header>
 <h1>Our online shop is under maintenance</h1>
-<p>We’ve paused online orders while we work on the shop. Please check back later. For sales or support, call or email us.</p>
+<p style="white-space:pre-line;overflow-wrap:anywhere">${message}</p>${estimate}
 <nav><a href="tel:+61488736282">0488 736 282</a><a href="mailto:sales@kiallacomputers.com.au">sales@kiallacomputers.com.au</a></nav>
 <footer><a href="https://www.kiallacomputers.com.au/">Visit the Kialla Computers website &rarr;</a></footer>
 </main></body></html>`
