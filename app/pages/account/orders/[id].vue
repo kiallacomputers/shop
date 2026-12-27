@@ -22,6 +22,12 @@
 
     <!-- Order -->
     <div v-else-if="order">
+      <section v-if="eftDetails && order.status==='pending'" class="kc-panel mb-6 space-y-2 p-5">
+        <h2 class="kc-title text-xl">Awaiting bank transfer</h2>
+        <p>Use reference <strong>{{eftDetails.reference}}</strong> for your {{currency(order.total)}} transfer.</p>
+        <p>{{eftDetails.account_name}} · BSB {{eftDetails.bsb}} · Account {{eftDetails.account_number}}</p>
+        <p>If you’ve already paid, allow time for us to confirm your deposit. Please don’t pay twice.</p>
+      </section>
       <!-- ================================= -->
       <!-- ORDER HEADER -->
       <!-- ================================= -->
@@ -172,7 +178,7 @@
         class="kc-panel overflow-hidden mb-6"
       >
         <div class="border-b border-slate-200 bg-slate-50 px-4 py-4 sm:px-6">
-          <h2 class="text-xl font-bold">Invoice Items</h2>
+          <h2 class="text-xl font-bold">Order items</h2>
         </div>
 
         <div v-if="orderItems.length" class="divide-y">
@@ -285,6 +291,7 @@ const errorMessage = ref("");
 const user = ref<any>(null);
 
 const order = ref<any>(null);
+const eftDetails = ref<any>(null);
 
 const orderItems = ref<any[]>([]);
 const isStorePickup = computed(() => String(order.value?.shipping_service_code || "").toUpperCase() === "STORE_PICKUP");
@@ -356,7 +363,7 @@ async function loadOrder() {
       .eq("id", orderId)
       .maybeSingle();
 
-    console.log("ORDER DATA:", orderData);
+
 
     console.log("ORDER ERROR:", orderError);
 
@@ -381,6 +388,11 @@ async function loadOrder() {
     }
 
     order.value = orderData;
+    eftDetails.value=null;
+    if(orderData.status==='pending' && String(orderData.stripe_session_id).startsWith('eft:')){
+      const {data:{session}}=await supabase.auth.getSession()
+      if(session?.access_token)eftDetails.value=await $fetch('/api/account/eft-instructions',{query:{order:orderId},headers:{Authorization:'Bearer '+session.access_token}}).catch(()=>null)
+    }
 
     console.log("✅ ORDER FOUND");
 

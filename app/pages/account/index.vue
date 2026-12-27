@@ -495,7 +495,7 @@
               <div class="md:text-right"><p class="text-sm text-slate-500">Total</p><p class="text-xl font-bold">${{ Number(order.total || 0).toFixed(2) }}</p></div>
               <div v-if="order.tracking_number" class="text-sm"><p class="text-slate-500">Tracking</p><p class="font-semibold text-slate-800">{{ order.carrier || 'Carrier' }} · {{ order.tracking_number }}</p></div>
               <div>
-                <NuxtLink :to="`/account/orders/${order.id}`" title="View Invoice" aria-label="View Invoice" class="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition">
+                <NuxtLink :to="`/account/orders/${order.id}`" title="View order" aria-label="View order" class="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition">
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" class="w-5 h-5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14.25h6M9 10.5h6M9 6.75h6M6.75 3.75h10.5A2.25 2.25 0 0 1 19.5 6v12a2.25 2.25 0 0 1-2.25 2.25H6.75A2.25 2.25 0 0 1 4.5 18V6a2.25 2.25 0 0 1 2.25-2.25Z" /></svg>
                 </NuxtLink>
               </div>

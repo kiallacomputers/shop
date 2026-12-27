@@ -6,12 +6,12 @@
  <p class="font-semibold text-amber-800">Transfer to {{eftReceipt.bank.account_name}}<br>BSB {{eftReceipt.bank.bsb}} · Account {{eftReceipt.bank.account_number}}</p>
  <p>Amount {{currency(eftReceipt.total)}} · Reference <strong>{{eftReceipt.reference}}</strong></p>
  <p>Save these details and use the reference exactly as shown. Your order stays pending until we confirm the deposit.</p>
- <NuxtLink to="/account" class="kc-link">View my orders</NuxtLink>
+ <NuxtLink :to="`/account/orders/${eftReceipt.orderId}`" class="kc-link">View order and EFT details</NuxtLink>
 </section>
 <div v-else-if="!cart.items.length" class="text-center py-16">
         <h1 class="kc-title text-3xl mb-4">Your cart is empty</h1>
         <p class="text-gray-500 mb-2">There are no items in your shopping cart.</p>
-        <p class="text-sm text-gray-500 mb-6">Add the products you would like quoted, then return here and choose <strong>Request a Quote</strong>.</p>
+        <p class="text-sm text-gray-500 mb-6">Add products to pay with PayTo or EFT, or request a quote.</p>
         <NuxtLink to="/" class="kc-btn-primary">
           Browse products
         </NuxtLink>
@@ -609,6 +609,10 @@ async function checkout() {
 
 onMounted(async () => {
   await refreshCustomerPrices();
+  await loadCheckoutOptions();
+});
+watch(()=>checkoutUser.value?.id,async id=>{if(id)await loadCheckoutOptions()})
+async function loadCheckoutOptions(){
   if (!checkoutUser.value) return;
   try {
     const settings=await authenticatedFetch<any>("/api/account/checkout-settings")
@@ -623,5 +627,5 @@ onMounted(async () => {
     pickupOption.value = null;
   }
   await loadAddresses();
-});
+}
 </script>
