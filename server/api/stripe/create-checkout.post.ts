@@ -1,4 +1,5 @@
 import {shopPayments} from '~~/server/utils/shopPayments'
+import {cardOptions} from "~~/shared/cardAuthentication.mjs";
 import {validPayToAmount} from "~~/shared/payto.mjs";
 import { enforceRateLimit } from "~~/server/utils/rateLimit";
 import type StripeTypes from "stripe";
@@ -67,8 +68,9 @@ export default defineEventHandler(async (event) => {
   const supabase = getAdminSupabase();
   const methods=await shopPayments()
   const processingFee=0;
+  const card=body.method==="card"
   const eft=body.method==="eft"
-  if(eft?!methods.eft:body.method!=="payto"||!methods.payto)throw createError({statusCode:409,statusMessage:"Payment method unavailable"})
+  if(eft?!methods.eft:card?!methods.card:body.method!=="payto"||!methods.payto)throw createError({statusCode:409,statusMessage:"Payment method unavailable"})
   const eftItems:any[]=[]
 
   // Always read the selected delivery address from the database for delivery orders.
@@ -290,6 +292,7 @@ export default defineEventHandler(async (event) => {
 
   // Link this Stripe checkout to the customer's currently tracked cart so a
   // successful payment can mark it converted.
+  if(card&&body.expectedCents!==expectedAmountCents)throw createError({statusCode:409,statusMessage:'Total changed. Please refresh your cart.'})
   const { data: trackedCart } = await supabase
     .from("abandoned_carts")
     .select("id")
@@ -326,7 +329,7 @@ export default defineEventHandler(async (event) => {
       pricing_level: pricingLevel.key,
       pricing_level_name: pricingLevel.name,
       abandoned_cart_id: trackedCart?.id ? String(trackedCart.id) : "",
-      checkout_kind: "store",payment_rail:eft?"eft":"payto",
+      checkout_kind: "store",payment_rail:eft?"eft":card?"card":"payto",
       expected_amount_cents: String(expectedAmountCents),
     }
   if(eft){
@@ -339,7 +342,7 @@ export default defineEventHandler(async (event) => {
    setHeader(event,'Cache-Control','private, no-store')
    return {reference,bank:methods.bank,orderId:data.order_id,total:expectedAmountCents/100}
   }
-  if(!validPayToAmount(expectedAmountCents))throw createError({statusCode:400,statusMessage:"PayTo accepts $0.50 to $10,000. Please choose EFT or contact us."});
+  if(!card&&!validPayToAmount(expectedAmountCents))throw createError({statusCode:400,statusMessage:"PayTo accepts $0.50 to $10,000. Please choose EFT or contact us."});
   const stripeSecretKey=String(process.env.STRIPE_SECRET_KEY||useRuntimeConfig().stripeSecretKey||'').trim()
   if(!/^(sk|rk)_live_\S+$/.test(stripeSecretKey))throw createError({statusCode:503})
   const {default:Stripe}=await import("stripe")
@@ -348,7 +351,7 @@ export default defineEventHandler(async (event) => {
 
   try {
     session = await stripe.checkout.sessions.create({
-    mode: "payment",payment_method_types:["payto"],
+    mode: "payment",...(card?cardOptions():{payment_method_types:["payto"]}),
     line_items: lineItems,
     client_reference_id: userId,
     metadata: orderInfo,

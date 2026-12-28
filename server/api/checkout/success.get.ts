@@ -48,6 +48,8 @@ export default defineEventHandler(async (event) => {
   }
 
   if (!order) {
+    const {data:rejected}=await supabase.from('shop_card_exceptions').select('session_id').eq('session_id',sessionId).eq('customer',user.id).maybeSingle()
+    if(rejected)throw createError({statusCode:409,statusMessage:'We could not verify your card payment. No order was placed. Please contact us if your bank shows a charge.'})
     throw createError({
       statusCode: 404,
       statusMessage: "Your order is still being finalised.",

@@ -1,3 +1,4 @@
+import {captureAuthenticatedCard} from "~~/shared/cardAuthentication.mjs";
 import {reconcileStripeRefund} from "~~/server/utils/stripeRefundAccounting"
 import Stripe from "stripe";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
@@ -155,7 +156,8 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "Stripe payment amount does not match checkout" });
   }
 
-  if (session.payment_status !== "paid") {
+  const card=checkoutKind==='store' && session.metadata?.payment_rail==='card'
+  if (!card && session.payment_status !== "paid") {
     console.log("⚠️ SESSION COMPLETED BUT PAYMENT NOT PAID");
     await auditPaymentSecurity(event, "payment.unpaid_session", "denied", { session_id: session.id, payment_status: session.payment_status, checkout_kind: checkoutKind }, "warning");
 
@@ -186,13 +188,7 @@ export default defineEventHandler(async (event) => {
 
   const supabase = getAdminSupabase();
 
-  const trackedCartId = String(session.metadata?.abandoned_cart_id || "");
-  if (trackedCartId) {
-    const now = new Date().toISOString();
-    await supabase.from("abandoned_carts").update({
-      status: "converted", converted_at: now, stripe_session_id: session.id, updated_at: now,
-    }).eq("id", trackedCartId).eq("user_id", userId);
-  }
+
 
   // ========================================
   // IDEMPOTENCY / DUPLICATE CHECK
@@ -361,22 +357,39 @@ export default defineEventHandler(async (event) => {
     }
   }
   const intent=typeof session.payment_intent==='string'?session.payment_intent:session.payment_intent?.id
-  const params={p_order:orderPayload,p_items:items,p_quote_id:paidQuoteId > 0 ? paidQuoteId : null}
+  if(card){
+    if(!intent||session.payment_method_types?.join()!=='card'||!items.length||session.status!=='complete'||session.client_reference_id!==userId||paidQuoteId!==0)
+      throw createError({statusCode:400,statusMessage:'Invalid card checkout'})
+    if(!await captureAuthenticatedCard(stripe,intent,actualAmountCents)){
+      await auditPaymentSecurity(event,'payment.card_authentication_rejected','denied',{session_id:session.id},'warning')
+      const {error}=await supabase.from('shop_card_exceptions').insert({session_id:session.id,customer:userId})
+      if(error&&error.code!=='23505')throw createError({statusCode:503})
+      return {received:true,rejected:true}
+    }
+  }
+  const params={p_order:card?{...orderPayload,three_ds:'authenticated'}:orderPayload,p_items:items,p_quote_id:paidQuoteId > 0 ? paidQuoteId : null}
   const payto=session.metadata?.payment_rail==='payto'
   if(payto&&(!intent||session.payment_method_types?.join()!=='payto'))throw createError({statusCode:400})
-  const {data: processed,error: processError}=payto
-    ?await supabase.rpc('live_record_order',{...params,p_method:'PayTo',p_reference:intent})
+  const {data: processed,error: processError}=payto||card
+    ?await supabase.rpc('live_record_order',{...params,p_method:card?'Card':'PayTo',p_reference:intent})
     :await supabase.rpc('kc_process_stripe_order',params);
   if (processError || !processed?.order_id) throwInternalError(event,"ATOMIC STRIPE ORDER",processError || new Error("Missing order ID"),"Unable to complete paid order.");
   const order = {id:processed.order_id};
+  const trackedCartId = String(session.metadata?.abandoned_cart_id || "");
+  if (trackedCartId) {
+    const now = new Date().toISOString();
+    await supabase.from("abandoned_carts").update({
+      status: "converted", converted_at: now, stripe_session_id: session.id, updated_at: now,
+    }).eq("id", trackedCartId).eq("user_id", userId);
+  }
   if (processed.duplicate) {
     await auditPaymentSecurity(event,"payment.webhook_replay","success",{session_id:session.id,order_id:order.id,stripe_event_id:stripeEvent.id});
     return {received:true,duplicate:true,orderId:order.id};
   }
 
   // ========================================
-  // New PayTo orders are invoiced exclusively in KC Accounting.
-  if(!payto){
+  // New PayTo and card orders are invoiced exclusively in KC Accounting.
+  if(!payto&&!card){
     try { await postPaidOrderToAccounting(Number(order.id)) }
     catch { console.error("Legacy order posting deferred",order.id) }
   }

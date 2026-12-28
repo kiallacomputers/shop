@@ -11,7 +11,7 @@
 <div v-else-if="!cart.items.length" class="text-center py-16">
         <h1 class="kc-title text-3xl mb-4">Your cart is empty</h1>
         <p class="text-gray-500 mb-2">There are no items in your shopping cart.</p>
-        <p class="text-sm text-gray-500 mb-6">Add products to pay with PayTo or EFT, or request a quote.</p>
+        <p class="text-sm text-gray-500 mb-6">Add products to choose a payment method or request a quote.</p>
         <NuxtLink to="/" class="kc-btn-primary">
           Browse products
         </NuxtLink>
@@ -261,6 +261,7 @@
           <p class="text-sm text-slate-600">No payment surcharge</p>
           <fieldset class="space-y-2 text-left"><legend class="font-bold">Payment method</legend>
           <label class="block" v-if="methods.payto"><input type="radio" value="payto" v-model="method"> PayTo · Approve in your banking app</label>
+          <label class="block" v-if="methods.card"><input type="radio" value="card" v-model="method"> Card · Stripe with 3D Secure</label>
           <label class="block" v-if="methods.eft"><input type="radio" value="eft" v-model="method"> EFT · Pay by bank transfer</label>
           <p v-if="!method">Payment unavailable. Request a quote.</p>
           <p class="text-sm text-amber-800" v-if="method==='eft'">Your bank transfer details and payment reference will appear after you place the order.</p>
@@ -295,7 +296,7 @@
             :disabled="!method || loading || !cart.items.length || (fulfilmentMethod === 'delivery' && (!selectedAddress || !selectedRate)) || (fulfilmentMethod === 'pickup' && !pickupOption?.enabled)"
             class="min-h-[50px] w-full rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white sm:w-auto hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {{ loading ? "Processing..." : fulfilmentMethod === "pickup" ? (method==='eft'?'Place EFT order':'Pay with PayTo') : !selectedAddress ? "Choose Delivery Address" : quoting ? "Calculating Delivery..." : selectedRate ? (method==='eft'?'Place EFT order':'Pay with PayTo') : "Delivery Unavailable" }}
+            {{ loading ? "Processing..." : fulfilmentMethod === "pickup" ? (method==='eft'?'Place EFT order':method==='card'?'Pay by card':'Pay with PayTo') : !selectedAddress ? "Choose Delivery Address" : quoting ? "Calculating Delivery..." : selectedRate ? (method==='eft'?'Place EFT order':method==='card'?'Pay by card':'Pay with PayTo') : "Delivery Unavailable" }}
           </button>
         </div>
         </template>
@@ -391,7 +392,7 @@ const selectedRate = computed<FreightRate | null>(() => {
   return freightRates.value.find((rate) => rate.code === selectedServiceCode.value) || null;
 });
 const processingFee = ref(0);
-const method=ref(""),methods=ref({payto:false,eft:false}),eftReceipt=ref<any>(null)
+const method=ref(""),methods=ref({payto:false,card:false,eft:false}),eftReceipt=ref<any>(null)
 let requestId=""
 const grandTotal = computed(() => Number(cart.total || 0) + Number(selectedRate.value?.price || 0) + processingFee.value);
 const gstIncluded = computed(() => grandTotal.value / 11);
@@ -589,7 +590,7 @@ async function checkout() {
     requestId ||= crypto.randomUUID();
     const response = await authenticatedFetch<any>("/api/stripe/create-checkout", {
       method: "POST",
-      body: {method:method.value,requestId,
+      body: {method:method.value,requestId,expectedCents:Math.round(grandTotal.value*100),
         items: cart.items.map((item: any) => ({ id: item.id, variantId: item.variantId || null, quantity: item.quantity, addonOptionIds: (item.selectedAddons || []).map((addon:any) => Number(addon.id)) })),
         fulfilmentMethod: fulfilmentMethod.value,
         addressId: fulfilmentMethod.value === "delivery" ? selectedAddress.value?.id : null,
@@ -617,7 +618,7 @@ async function loadCheckoutOptions(){
   try {
     const settings=await authenticatedFetch<any>("/api/account/checkout-settings")
     methods.value=settings
-    method.value=settings.payto?'payto':settings.eft?'eft':''
+    method.value=settings.payto?'payto':settings.eft?'eft':settings.card?'card':''
   } catch {
     method.value=''
   }
