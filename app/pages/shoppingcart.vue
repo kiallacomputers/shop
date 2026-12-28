@@ -271,6 +271,7 @@
             <span>{{ currency(gstIncluded) }}</span>
           </div>
           <div class="flex items-center justify-between border-t pt-3 text-xl font-black sm:text-2xl"><span>Total</span><span>{{ currency(grandTotal) }}</span></div>
+          <p v-if="fulfilmentMethod==='delivery' && requiresSignature({total:grandTotal})" class="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><strong>Signature required on delivery.</strong> Please have someone available to sign for orders over $100 including freight.</p>
           </div>
         </div>
 
@@ -306,6 +307,8 @@
 </template>
 
 <script setup lang="ts">
+import {requiresSignature} from '~~/shared/signature.mjs'
+
 import { showStorefrontGst } from '~/utils/storefrontPricing';
 const dialog = useAppDialog();
 useSeoMeta({ robots: "noindex, nofollow" });

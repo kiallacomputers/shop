@@ -1,3 +1,4 @@
+import {requiresSignature,signatureConfirmed,localDelivery} from '~~/shared/signature.mjs'
 import { getAdminSupabase, requireAdmin } from "~~/server/utils/adminAuth";
 import { sendDeliveredNotification, sendShippingNotification } from "~~/server/utils/orderEmail";
 import { sendReviewRequestEmail } from "~~/server/utils/reviewEmail";
@@ -52,7 +53,7 @@ export default defineEventHandler(async (event) => {
 
   const isStorePickup = String(existing.shipping_service_code || "").toUpperCase() === "STORE_PICKUP";
 
-  if (status === "shipping" && !isStorePickup && !existing.tracking_number) {
+  if (status === "shipping" && !isStorePickup && !localDelivery(existing) && !existing.tracking_number) {
     throw createError({
       statusCode: 400,
       statusMessage: "Add the Australia Post tracking number before marking the order as Shipping.",
@@ -69,10 +70,14 @@ export default defineEventHandler(async (event) => {
   const now = new Date().toISOString();
   const update: Record<string, any> = { status };
 
+  if (status === "shipping" && requiresSignature(existing)) {
+    if(!signatureConfirmed(existing,body))throw createError({statusCode:409,statusMessage:"Confirm signature on delivery before shipping."})
+    update.signature_service_confirmed_at=now
+  }
   if (status === "shipping") {
     update.shipped_at = existing.shipped_at || now;
-    update.carrier = isStorePickup ? "Store Pickup" : (existing.carrier || "Australia Post");
-    update.tracking_status = isStorePickup ? "Ready for pickup" : "Shipped - track with Australia Post";
+    update.carrier = localDelivery(existing) ? "Local delivery" : isStorePickup ? "Store Pickup" : (existing.carrier || "Australia Post");
+    update.tracking_status = localDelivery(existing) ? "Out for delivery" : isStorePickup ? "Ready for pickup" : "Shipped - track with Australia Post";
   }
 
   if (status === "delivered") {
@@ -85,8 +90,9 @@ export default defineEventHandler(async (event) => {
     .from("orders")
     .update(update)
     .eq("id", id)
+    .match(status==="shipping"&&requiresSignature(existing)&&!localDelivery(existing)?{tracking_number:existing.tracking_number,total:existing.total}:{id})
     .select(`id, user_id, stripe_session_id, customer_email, customer_name, total, status,
-      tracking_number, carrier, tracking_status, shipped_at, delivered_at,
+      tracking_number, carrier, tracking_status, signature_service_confirmed_at, shipped_at, delivered_at,
       shipped_notified_at, delivered_notified_at, created_at`)
     .single();
 
@@ -99,6 +105,8 @@ export default defineEventHandler(async (event) => {
   }
 
   const mailData = {
+    total:existing.total,
+    shipping_service_code:existing.shipping_service_code,
     id: existing.id,
     customer_email: existing.customer_email,
     customer_name: existing.customer_name,

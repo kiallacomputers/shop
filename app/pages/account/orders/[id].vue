@@ -109,6 +109,7 @@
 
           <div>
             <p class="text-sm text-slate-500">{{ isStorePickup ? "Pickup Method" : "Delivery Method" }}</p>
+            <p v-if="requiresSignature(order)" class="mt-2 text-sm font-semibold text-amber-800">Signature required on delivery. Please have someone available to sign.</p>
             <p class="font-semibold mt-1">{{ order.shipping_method || "Delivery" }}</p>
             <p v-if="Number(order.shipping_cost || 0) > 0" class="text-sm text-slate-500 mt-1">
               {{ isStorePickup ? "Pickup" : "Delivery" }}: ${{ Number(order.shipping_cost || 0).toFixed(2) }}
@@ -259,6 +260,8 @@
 </template>
 
 <script setup lang="ts">
+import {requiresSignature} from '~~/shared/signature.mjs'
+
 import { showStorefrontGst } from '~/utils/storefrontPricing';
 const dialog = useAppDialog();
 useSeoMeta({ robots: "noindex, nofollow" });
