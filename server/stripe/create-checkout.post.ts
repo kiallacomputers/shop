@@ -1,3 +1,4 @@
+import { purchasingPaused, closureNotice } from '~~/shared/holiday.mjs'
 import { enforceRateLimit } from "~~/server/utils/rateLimit";
 import Stripe from "stripe";
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
@@ -20,6 +21,7 @@ const text = (value: unknown) => String(value ?? "").trim();
 
 
 export default defineEventHandler(async (event) => {
+  if (purchasingPaused()) throw createError({ statusCode: 409, statusMessage: closureNotice, data: { holiday: true } })
   await enforceRateLimit(event, {
     bucket: "checkout-create",
     max: 20,

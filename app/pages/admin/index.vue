@@ -10,6 +10,7 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-3">
+        <NuxtLink v-if="isSuperAdmin" class="admin-btn-secondary" to="/admin/quotes?holiday=1">Holiday order requests</NuxtLink>
         <span
           v-if="adminRole"
           class="rounded-full px-3 py-1.5 text-xs font-bold"

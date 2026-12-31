@@ -1,3 +1,4 @@
+import { purchasingPaused } from '~~/shared/holiday.mjs'
 import { getAdminSupabase } from "~~/server/utils/adminAuth";
 import { requireRequestUser } from "~~/server/utils/requestUser";
 import { enforceRateLimit } from "~~/server/utils/rateLimit";
@@ -14,6 +15,13 @@ export default defineEventHandler(async (event) => {
   const user = await requireRequestUser(event);
   await enforceRateLimit(event, { bucket: "customer-quote-request", max: 10, windowSeconds: 3600, identity: user.id });
   const body = await readBody(event);
+  const holiday = purchasingPaused()
+  if (body?.holidayRequest && !holiday) throw createError({ statusCode: 409, statusMessage: 'Purchasing has reopened. Refresh your cart to continue.' })
+  if (holiday && (!Array.isArray(body?.items) || body.items.length > 100 ||
+      body.items.some((row:any) => !Number.isSafeInteger(row?.quantity) || row.quantity < 1 || row.quantity > 99 || !Number.isSafeInteger(Number(row.id))))) {
+    throw createError({statusCode:400,statusMessage:'Check your cart. Requests allow 100 lines and up to 99 of each item.'})
+  }
+  const message = String(body?.message || '').trim().slice(0, 2000) || null
   const requested = Array.isArray(body?.items) ? body.items.slice(0, 100) : [];
 
   if (!requested.length) {
@@ -80,6 +88,7 @@ export default defineEventHandler(async (event) => {
     const selectedAddons = (Array.isArray(row.addonOptionIds) ? row.addonOptionIds : [])
       .map((id:any) => addonMap.get(Number(id)))
       .filter((option:any) => option && option.active !== false && option.product_addon_groups?.active !== false && Number(option.product_addon_groups?.product_id) === Number(product.id));
+    if (holiday && selectedAddons.length !== (row.addonOptionIds?.length || 0)) throw createError({statusCode:409,statusMessage:'A selected option is no longer available. Please check your cart.'})
     const addonTotal = selectedAddons.reduce((sum:number, option:any) => sum + Number(option.price || 0), 0);
     requestedPrice += addonTotal;
     const addonSuffix = selectedAddons.length
@@ -97,6 +106,7 @@ export default defineEventHandler(async (event) => {
     });
   }
 
+  if (holiday && items.length !== requested.length) throw createError({statusCode:409,statusMessage:'A product or variant is unavailable. Your request was not sent. Please check your cart.'})
   if (!items.length) {
     throw createError({ statusCode: 400, statusMessage: "No valid products were found in the cart." });
   }
@@ -106,7 +116,7 @@ export default defineEventHandler(async (event) => {
     .insert({
       user_id: user.id,
       status: "requested",
-      customer_message: String(body?.message || "").trim().slice(0, 2000) || null,
+      customer_message: message,
       updated_at: new Date().toISOString(),
     })
     .select("id,status,created_at")
@@ -114,12 +124,15 @@ export default defineEventHandler(async (event) => {
 
   if (quoteError) throw createError({ statusCode: 500, statusMessage: quoteError.message });
 
-  const quoteNumber = `KCQ-${new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replaceAll("-", "")}-${String(quote.id).padStart(6, "0")}`;
+  const quoteNumber = `${holiday ? 'KCR' : 'KCQ'}-${new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replaceAll("-", "")}-${String(quote.id).padStart(6, "0")}`;
   const { error: quoteNumberError } = await supabase
     .from("customer_quote_requests")
     .update({ quote_number: quoteNumber })
     .eq("id", quote.id);
-  if (quoteNumberError) throw createError({ statusCode: 500, statusMessage: quoteNumberError.message });
+  if (quoteNumberError) {
+    await supabase.from('customer_quote_requests').delete().eq('id',quote.id)
+    throw createError({statusCode:500,statusMessage:'Could not save this request. Please try again.'})
+  }
   quote.quote_number = quoteNumber;
 
   const { error: itemError } = await supabase
@@ -140,7 +153,7 @@ export default defineEventHandler(async (event) => {
       created_at: quote.created_at,
       customer_email: String(user.email || ""),
       customer_name: String(user.user_metadata?.display_name || user.user_metadata?.full_name || ""),
-      customer_message: String(body?.message || "").trim() || null,
+      customer_message: message,
       items,
     });
   } catch (emailError: any) {

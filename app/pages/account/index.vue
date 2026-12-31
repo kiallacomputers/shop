@@ -193,6 +193,7 @@
           <div v-for="quote in quoteRequests.slice(0, 5)" :key="quote.id" class="py-4">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
+                <p v-if="quote.quote_number?.startsWith('KCR-')" class="text-sm font-semibold text-blue-700">Holiday order request</p>
                 <p class="font-bold">{{ quote.quote_number || `Quote #${quote.id}` }}</p>
                 <p class="text-xs text-slate-500">{{ formatDate(quote.created_at) }} · {{ quote.customer_quote_request_items?.length || 0 }} item(s)</p>
                 <p v-if="quote.expires_at && quote.status === 'quoted'" class="mt-1 text-xs font-semibold" :class="quoteExpired(quote) ? 'text-amber-700' : 'text-slate-500'">{{ quoteExpired(quote) ? 'Expired' : 'Valid until' }} {{ formatDate(quote.expires_at) }}</p>
@@ -208,7 +209,7 @@
                 <p v-if="quote.quoted_total != null" class="mt-2 text-lg font-black text-slate-900">{{ currency(quote.quoted_total) }}</p>
                 <a v-if="['quoted','accepted','closed'].includes(quote.status)" :href="`/api/account/quotes/${quote.id}/pdf`" class="mt-2 inline-block text-sm font-bold text-blue-600 hover:text-blue-700">Download PDF Quote</a>
                 <button
-                  v-if="quote.status === 'quoted' && !quoteExpired(quote) && Number(quote.quoted_total) > 0"
+                  v-if="!holiday && quote.status === 'quoted' && !quoteExpired(quote) && Number(quote.quoted_total) > 0"
                   type="button"
                   class="mt-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60"
                   :disabled="payingQuoteId === Number(quote.id)"
@@ -510,6 +511,7 @@
 </template>
 
 <script setup lang="ts">
+const holiday = useHolidayMode()
 const dialog = useAppDialog();
 useSeoMeta({ robots: "noindex, nofollow" });
 const accountSession = useSupabaseUser();

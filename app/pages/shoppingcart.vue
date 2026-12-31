@@ -8,10 +8,16 @@
  <p>Save these details and use the reference exactly as shown. Your order stays pending until we confirm the deposit.</p>
  <NuxtLink :to="`/account/orders/${eftReceipt.orderId}`" class="kc-link">View order and EFT details</NuxtLink>
 </section>
+<section v-else-if="holidayReceipt" class="kc-panel mx-auto max-w-lg space-y-4 p-6" role="status">
+  <h1 class="kc-title">Order request received</h1>
+  <p class="font-bold">{{holidayReceipt}}</p>
+  <p>No payment was taken and no stock was reserved. We’ll email you from 25 January to confirm availability, pricing and payment options. You can decide then whether to go ahead.</p>
+  <NuxtLink to="/account" class="kc-link">My Account → Quotes</NuxtLink>
+</section>
 <div v-else-if="!cart.items.length" class="text-center py-16">
         <h1 class="kc-title text-3xl mb-4">Your cart is empty</h1>
         <p class="text-gray-500 mb-2">There are no items in your shopping cart.</p>
-        <p class="text-sm text-gray-500 mb-6">Add products to choose a payment method or request a quote.</p>
+        <p class="text-sm text-gray-500 mb-6">{{ holiday ? 'Add products to request an order without paying.' : 'Add products to choose a payment method or request a quote.' }}</p>
         <NuxtLink to="/" class="kc-btn-primary">
           Browse products
         </NuxtLink>
@@ -19,9 +25,9 @@
 
       <div v-else>
         <div class="mb-5 sm:mb-6">
-          <p class="kc-eyebrow">Checkout</p>
+          <p class="kc-eyebrow">{{ holiday ? "Order request" : "Checkout" }}</p>
           <h1 class="kc-title mt-1 text-2xl sm:text-3xl">Shopping Cart</h1>
-          <div class="mt-4 grid grid-cols-3 gap-2 text-center text-[11px] font-bold sm:max-w-md sm:text-xs">
+          <div v-if="!holiday" class="mt-4 grid grid-cols-3 gap-2 text-center text-[11px] font-bold sm:max-w-md sm:text-xs">
             <div class="rounded-lg bg-blue-600 px-2 py-2 text-white">1. Cart</div>
             <div class="rounded-lg bg-blue-50 px-2 py-2 text-blue-700">2. Delivery</div>
             <div class="rounded-lg bg-slate-100 px-2 py-2 text-slate-500">3. Payment</div>
@@ -70,7 +76,24 @@
         </div>
 
 
-        <section v-if="!checkoutUser" class="kc-panel ml-auto mt-6 max-w-md p-5">
+        <section v-if="holiday" class="kc-panel ml-auto mt-6 max-w-xl space-y-4 p-5">
+          <h2 class="text-xl font-bold">Request an order</h2>
+          <div class="flex justify-between font-semibold"><span>Estimated subtotal before freight</span><span>{{currency(cart.total)}}</span></div>
+          <p>We’ll check stock and pricing when we reopen on 25 January 2027 and email you with payment options. No payment or commitment is required. Stock isn’t reserved.</p>
+          <NuxtLink v-if="!checkoutUser" to="/auth/signin?redirect=/shoppingcart" class="kc-btn-primary w-full">Sign in to request an order</NuxtLink>
+          <template v-else>
+            <label class="block font-semibold">Collection or delivery preference
+              <select class="mt-1 w-full rounded border p-2" v-model="preference"><option>Decide later</option><option>Pickup</option><option>Delivery</option></select>
+            </label>
+            <label class="block font-semibold">Postcode or notes (optional)
+              <textarea class="mt-1 w-full rounded border p-2" rows="3" maxlength="1000" v-model.trim="requestNote" placeholder="Please leave out payment details." />
+            </label>
+            <p v-if="quoteError" role="alert" class="text-red-700">{{ quoteError }}</p>
+            <button type="button" class="kc-btn-primary w-full" :disabled="requestingQuote" @click="requestQuote">{{ requestingQuote ? 'Sending…' : 'Request order · No payment' }}</button>
+          </template>
+          <NuxtLink to="/" class="kc-link block text-center">Continue shopping</NuxtLink>
+        </section>
+        <section v-else-if="!checkoutUser" class="kc-panel ml-auto mt-6 max-w-md p-5">
           <div class="mb-4 flex justify-between font-bold"><span>Subtotal</span><span>{{ currency(cart.total) }}</span></div>
           <NuxtLink to="/auth/signin?redirect=/shoppingcart" class="kc-btn-primary w-full">Sign in to checkout</NuxtLink>
           <NuxtLink to="/" class="kc-link mt-3 block text-center">Continue shopping</NuxtLink>
@@ -312,6 +335,11 @@ import {requiresSignature} from '~~/shared/signature.mjs'
 import { showStorefrontGst } from '~/utils/storefrontPricing';
 const dialog = useAppDialog();
 useSeoMeta({ robots: "noindex, nofollow" });
+const holiday = useHolidayMode()
+const holidayReceipt = ref('')
+const preference = ref('Decide later')
+const requestNote = ref('')
+watch(holiday, closed => { if (!closed) loadCheckoutOptions() })
 const checkoutUser = useSupabaseUser();
 
 type FreightRate = { code: string; name: string; price: number; free: boolean };
@@ -553,7 +581,9 @@ function getProductImage(image: any): string {
 function imageError(item: any) { console.error("PRODUCT IMAGE FAILED:", item.name, item.image); }
 
 async function requestQuote() {
-  if (!cart.items.length) return;
+  if (!cart.items.length || requestingQuote.value) return;
+  const isRequest = holiday.value
+  const snapshot = JSON.stringify(cart.items)
   requestingQuote.value = true;
   quoteSuccess.value = "";
   quoteError.value = "";
@@ -561,6 +591,8 @@ async function requestQuote() {
     const result = await authenticatedFetch<any>("/api/account/quotes", {
       method: "POST",
       body: {
+        holidayRequest: isRequest,
+        message: isRequest ? [preference.value,requestNote.value].filter(Boolean).join(' · ') : undefined,
         items: cart.items.map((item: any) => ({
           id: item.id,
           variantId: item.variantId || null,
@@ -569,6 +601,12 @@ async function requestQuote() {
         })),
       },
     });
+    if (isRequest) {
+      holidayReceipt.value = result.quote_number || ('Request #' + result.id)
+      if (JSON.stringify(cart.items) === snapshot) cart.clearCart()
+      window.scrollTo(0,0)
+      return
+    }
     quoteSuccess.value = `Quote request #${result.id} has been sent. You can follow it from My Account.`;
   } catch (error: any) {
     quoteError.value = error?.data?.statusMessage || error?.message || "Unable to request a quote.";
@@ -578,7 +616,7 @@ async function requestQuote() {
 }
 
 async function checkout() {
-  if (!cart.items.length || !selectedRate.value) return;
+  if (holiday.value || !cart.items.length || !selectedRate.value) return;
   if (fulfilmentMethod.value === "delivery" && !selectedAddress.value) return;
   loading.value = true;
 
@@ -617,7 +655,7 @@ onMounted(async () => {
 });
 watch(()=>checkoutUser.value?.id,async id=>{if(id)await loadCheckoutOptions()})
 async function loadCheckoutOptions(){
-  if (!checkoutUser.value) return;
+  if (holiday.value || !checkoutUser.value) return;
   try {
     const settings=await authenticatedFetch<any>("/api/account/checkout-settings")
     methods.value=settings

@@ -1,3 +1,4 @@
+import { purchasingPaused, closureNotice } from '~~/shared/holiday.mjs'
 import {shopPayments} from '~~/server/utils/shopPayments'
 import {cardOptions} from "~~/shared/cardAuthentication.mjs";
 import {validPayToAmount} from "~~/shared/payto.mjs";
@@ -22,6 +23,7 @@ const text = (value: unknown) => String(value ?? "").trim();
 
 
 export default defineEventHandler(async (event) => {
+  if (purchasingPaused()) throw createError({ statusCode: 409, statusMessage: closureNotice, data: { holiday: true } })
   await enforceRateLimit(event, {
     bucket: "checkout-create",
     max: 20,

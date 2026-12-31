@@ -4,8 +4,8 @@
       <div>
         <NuxtLink to="/admin" class="text-sm font-bold text-blue-600 hover:text-blue-700 admin-page-backlink">← Admin Dashboard</NuxtLink>
         <p class="mt-4 text-sm font-semibold uppercase tracking-wider text-blue-600">Administration</p>
-        <h1 class="mt-1 text-3xl font-black text-slate-900">Quote Management</h1>
-        <p class="mt-2 text-slate-500">Review, price, expire, resend and download all customer quotes.</p>
+        <h1 class="mt-1 text-3xl font-black text-slate-900">{{ holidayOnly ? 'Holiday order requests' : 'Quote Management' }}</h1>
+        <p class="mt-2 text-slate-500">{{ holidayOnly ? 'Review stock and freight before sending a quote. Saving as Quoted emails the customer with the option to proceed.' : 'Review, price, expire, resend and download all customer quotes.' }}</p>
       </div>
       <button class="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-700" :disabled="loading" @click="loadQuotes">Refresh</button>
     </div>
@@ -13,6 +13,7 @@
     <div v-if="errorMessage" class="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">{{ errorMessage }}</div>
     <div v-if="successMessage" class="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-emerald-700">{{ successMessage }}</div>
 
+    <label class="mb-4 flex items-center gap-2 font-bold"><input type="checkbox" v-model="holidayOnly" @change="loadQuotes" /> Holiday order requests only</label>
     <section class="mb-6 grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-[1fr_220px_auto]">
       <input v-model="search" class="input" placeholder="Search quote number, customer or email" @keyup.enter="loadQuotes" />
       <select v-model="statusFilter" class="input" @change="loadQuotes">
@@ -31,7 +32,8 @@
         <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="text-lg font-black text-slate-900">{{ quote.quote_number || `Quote #${quote.id}` }}</h2>
+              <p v-if="quote.quote_number?.startsWith('KCR-')" class="text-xs font-bold uppercase text-blue-700">Holiday order request</p>
+            <h2 class="text-lg font-black text-slate-900">{{ quote.quote_number || `Quote #${quote.id}` }}</h2>
               <span class="rounded-full px-2.5 py-1 text-xs font-bold capitalize" :class="statusClass(quote)">{{ displayStatus(quote) }}</span>
             </div>
             <p class="mt-1 font-semibold text-slate-700">{{ quote.customer_name || quote.customer_email || 'Customer' }}</p>
@@ -82,6 +84,7 @@
 definePageMeta({ layout: "admin", middleware: ["admin", "superadmin"] });
 const { adminFetch } = useAdminFetch();
 const quotes = ref<any[]>([]); const loading = ref(true); const busyId = ref<number|null>(null);
+const holidayOnly = ref(useRoute().query.holiday === '1')
 const search = ref(""); const statusFilter = ref("all"); const errorMessage = ref(""); const successMessage = ref("");
 const currency = (v:any)=>new Intl.NumberFormat("en-AU",{style:"currency",currency:"AUD"}).format(Number(v||0));
 const formatDateTime=(v:any)=>v?new Intl.DateTimeFormat("en-AU",{dateStyle:"medium",timeStyle:"short"}).format(new Date(v)):"";
@@ -90,7 +93,7 @@ const displayStatus=(q:any)=>isExpired(q)?'Expired':q.status;
 const statusClass=(q:any)=> isExpired(q)?'bg-amber-100 text-amber-800':q.status==='accepted'?'bg-emerald-100 text-emerald-700':q.status==='quoted'?'bg-blue-100 text-blue-700':q.status==='declined'||q.status==='closed'?'bg-slate-200 text-slate-700':'bg-violet-100 text-violet-700';
 const toDateInput=(v:any)=>{ if(!v) return ''; const d=new Date(v); return Number.isNaN(d.getTime())?'':d.toISOString().slice(0,10); };
 const toIsoEndOfDay=(v:string)=>v?new Date(`${v}T23:59:59+10:00`).toISOString():null;
-async function loadQuotes(){ loading.value=true; errorMessage.value=''; try{ const q=new URLSearchParams(); if(search.value.trim())q.set('search',search.value.trim()); if(statusFilter.value!=='all')q.set('status',statusFilter.value); const data=await adminFetch<any[]>(`/api/admin/quotes?${q}`); quotes.value=(data||[]).map(x=>({...x,expires_local:toDateInput(x.expires_at)})); }catch(e:any){errorMessage.value=e?.data?.statusMessage||e?.message||'Unable to load quotes.'}finally{loading.value=false;} }
+async function loadQuotes(){ loading.value=true; errorMessage.value=''; try{ const q=new URLSearchParams(); if(holidayOnly.value)q.set('holiday','1'); if(search.value.trim())q.set('search',search.value.trim()); if(statusFilter.value!=='all')q.set('status',statusFilter.value); const data=await adminFetch<any[]>(`/api/admin/quotes?${q}`); quotes.value=(data||[]).map(x=>({...x,expires_local:toDateInput(x.expires_at)})); }catch(e:any){errorMessage.value=e?.data?.statusMessage||e?.message||'Unable to load quotes.'}finally{loading.value=false;} }
 async function saveQuote(q:any){ busyId.value=q.id; errorMessage.value=''; successMessage.value=''; try{ const saved=await adminFetch<any>(`/api/admin/accounts/${q.user_id}/quotes/${q.id}`,{method:'PUT',body:{status:q.status,quoted_total:q.quoted_total,admin_notes:q.admin_notes,expires_at:toIsoEndOfDay(q.expires_local),items:q.customer_quote_request_items||[]}}); Object.assign(q,saved,{expires_local:toDateInput(saved.expires_at)}); successMessage.value=`${q.quote_number || `Quote #${q.id}`} updated.`; }catch(e:any){errorMessage.value=e?.data?.statusMessage||e?.message||'Unable to save quote.'}finally{busyId.value=null;} }
 async function resendQuote(q:any){ busyId.value=q.id; errorMessage.value=''; successMessage.value=''; try{ const r=await adminFetch<any>(`/api/admin/accounts/${q.user_id}/quotes/${q.id}/resend`,{method:'POST'}); q.sent_at=r.sent_at; successMessage.value=`${q.quote_number || `Quote #${q.id}`} emailed again.`; }catch(e:any){errorMessage.value=e?.data?.statusMessage||e?.message||'Unable to resend quote.'}finally{busyId.value=null;} }
 onMounted(loadQuotes);

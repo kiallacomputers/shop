@@ -1,3 +1,4 @@
+import { purchasingPaused, closureNotice } from '~~/shared/holiday.mjs'
 import {shopPayments} from '~~/server/utils/shopPayments'
 import {validPayToAmount} from "~~/shared/payto.mjs";
 import type StripeTypes from "stripe";
@@ -11,6 +12,7 @@ const text = (value: unknown) => String(value ?? "").trim();
 
 
 export default defineEventHandler(async (event) => {
+  if (purchasingPaused()) throw createError({ statusCode: 409, statusMessage: closureNotice, data: { holiday: true } })
   await enforceRateLimit(event, { bucket: "quote-checkout-create", max: 10, windowSeconds: 600 });
   const config = useRuntimeConfig();
   const stripeSecretKey = String(process.env.STRIPE_SECRET_KEY || config.stripeSecretKey || "").trim();

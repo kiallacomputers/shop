@@ -14,6 +14,7 @@ export default defineEventHandler(async (event) => {
     .limit(250);
   if (["requested","reviewing","quoted","accepted","declined","closed"].includes(status)) builder = builder.eq("status", status);
 
+  if (query.holiday === '1') builder = builder.like('quote_number', 'KCR-%')
   const { data, error } = await builder;
   if (error) throw createError({ statusCode: 500, statusMessage: error.message });
 
