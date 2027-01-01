@@ -127,9 +127,6 @@
 
           <span class="payment-badge text-blue-700">VISA</span>
           <span class="payment-badge text-slate-900">Mastercard</span>
-          <span class="payment-badge text-blue-600">AMEX</span>
-          <span class="payment-badge text-slate-900">Apple Pay</span>
-          <span class="payment-badge text-slate-700">G Pay</span>
         </div>
 
         <div class="flex items-center gap-3 text-sm font-bold text-white">
